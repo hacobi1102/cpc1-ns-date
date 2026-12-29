@@ -1,6 +1,300 @@
 [
   {
-    "timestamp": "09/10/2026 14:00:46",
+    "timestamp": "23/12/2026 08:00:58",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 09:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 10:00:33",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 11:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 12:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 13:00:49",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 14:00:49",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 15:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 16:00:35",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 17:00:46",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 18:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 19:00:50",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "23/12/2026 20:00:47",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 09:00:57",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 10:00:35",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 11:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 12:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 13:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 14:00:36",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 15:00:47",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 16:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 17:00:47",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "24/12/2026 18:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 08:01:01",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 09:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 10:00:49",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 11:00:33",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 12:00:47",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 13:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 14:00:49",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 15:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 16:00:52",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 17:00:32",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "25/12/2026 18:00:50",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 09:01:07",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 10:00:03",
+    "task_type": "Gửi email cảnh báo",
+    "status": "Thành công",
+    "message": "Đã gửi email cảnh báo thành công tới 1 người nhận từ autocpc1@gmail.com."
+  },
+  {
+    "timestamp": "28/12/2026 10:00:35",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 11:00:50",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 12:00:33",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 13:00:50",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 14:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 15:00:52",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 16:00:33",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 17:00:47",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 18:00:34",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 19:00:50",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "28/12/2026 20:00:48",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "29/12/2026 08:00:58",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "29/12/2026 09:00:33",
+    "task_type": "Tải dữ liệu NetSuite",
+    "status": "Thành công",
+    "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
+  },
+  {
+    "timestamp": "29/12/2026 10:00:46",
     "task_type": "Tải dữ liệu NetSuite",
     "status": "Thành công",
     "message": "Tải dữ liệu thành công: Báo cáo tồn kho.xlsx"
