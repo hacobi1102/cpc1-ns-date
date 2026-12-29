@@ -63,7 +63,7 @@ def client():
     if not enabled():
         return None
     portal = _origin(setting("SSO_PORTAL_URL", "https://id.kdcpc1.com"))
-    slug = setting("SSO_APP_SLUG", "ns-date").lower()
+    slug = setting("SSO_APP_SLUG", "ton-kho-han").lower()
     secret = setting("SSO_SHARED_SECRET")
     internal = setting("SSO_INTERNAL_URL")
     if not portal or not portal.startswith("https://") or len(secret.encode("utf-8")) < 32 or not re.fullmatch(r"[a-z0-9_-]{2,64}", slug) or slug == "none":
