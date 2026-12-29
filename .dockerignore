@@ -14,3 +14,4 @@ data/settings.json
 data/.ns_session.*
 .ns_session.*
 client_secret.json
+.venv/

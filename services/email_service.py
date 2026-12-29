@@ -224,19 +224,16 @@ class EmailService:
                 allow_redirects=True
             )
 
-            if resp.status_code in [200, 302]:
+            if resp.status_code == 200:
                 try:
-                    res_json = resp.json()
-                    if res_json.get("status") == "error":
-                        raise EmailDeliveryError(f"Lỗi từ Google Apps Script: {res_json.get('message')}")
-                except ValueError:
-                    pass
-
-                logger.info(f"Đã gửi email và ghi log Google Sheet thành công tới {len(valid_recipients)} người nhận.")
-                return True
-
-            logger.error(f"Lỗi phản hồi từ Google Webhook: {resp.status_code} - {resp.text}")
-            raise EmailDeliveryError(f"Google Webhook trả về lỗi ({resp.status_code}): {resp.text[:200]}")
+                    result = resp.json()
+                except ValueError as e:
+                    raise EmailDeliveryError("Webhook không trả JSON xác nhận gửi email.") from e
+                if isinstance(result, dict) and result.get("status") == "success":
+                    logger.info("Google Apps Script xác nhận gửi thành công.")
+                    return True
+                raise EmailDeliveryError("Webhook không xác nhận gửi thành công.")
+            raise EmailDeliveryError(f"Google Webhook trả mã HTTP {resp.status_code}.")
 
         except Exception as e:
             if isinstance(e, EmailDeliveryError):
@@ -309,13 +306,15 @@ def send_alert_notification(
 
     try:
         if df is None:
-            df = DataService.load_data(thresholds=thresholds)
+            path, df, skipped = DataService.load_latest_valid(thresholds)
+            if skipped:
+                return False, "File tồn kho mới không hợp lệ; chưa gửi email để tránh báo cáo sai."
 
         summary = DataService.get_summary(df)
 
         # Lấy Top 10 thuốc sắp hết hạn sớm nhất (xếp hạng hạn ngắn nhất toàn bộ tồn kho)
         if InventoryColumns.DAYS_REMAINING in df.columns:
-            critical_df = df.sort_values(by=InventoryColumns.DAYS_REMAINING, ascending=True).head(10)
+            critical_df = df[df[InventoryColumns.DAYS_REMAINING].notna()].sort_values(by=InventoryColumns.DAYS_REMAINING, ascending=True).head(10)
         elif InventoryColumns.EXPIRATION_DATE in df.columns:
             critical_df = df.sort_values(by=InventoryColumns.EXPIRATION_DATE, ascending=True).head(10)
         else:

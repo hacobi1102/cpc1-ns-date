@@ -5,6 +5,9 @@ services/data_service.py - Dịch vụ đọc, chuẩn hóa, phân loại hạn 
 from __future__ import annotations
 
 import io
+import threading
+import zipfile
+import numpy as np
 from datetime import datetime, date
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
@@ -12,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 
-from core.config import get_latest_data_file, load_settings
+from core.config import get_latest_data_file, iter_data_files, load_settings
 from core.constants import ALERT_COLORS, AlertLevel, InventoryColumns, DEFAULT_THRESHOLDS
 from core.exceptions import DataFileNotFoundError, DataProcessingError
 from core.logger import setup_logger
@@ -67,25 +70,57 @@ def _parse_expiration_dates(series: pd.Series) -> pd.Series:
     if pd.api.types.is_datetime64_any_dtype(series):
         return series
 
-    # Thử parse chuẩn ngày/tháng/năm
-    parsed = pd.to_datetime(series, format="%d/%m/%Y", errors="coerce")
-
-    # Nếu còn NaT nhưng giá trị gốc không rỗng, thử parse tự động
-    mask_nat = parsed.isna() & series.notna() & (series.astype(str).str.strip() != "")
-    if mask_nat.any():
-        fallback = pd.to_datetime(series[mask_nat], dayfirst=True, errors="coerce")
-        parsed.update(fallback)
-
+    # Explicit Vietnamese text dates, ISO dates and Excel serials; no locale guessing.
+    def parse_one(value):
+        if pd.isna(value) or str(value).strip() == "":
+            return pd.NaT
+        if isinstance(value, (datetime, date, pd.Timestamp)):
+            return pd.Timestamp(value)
+        text = str(value).strip()
+        if isinstance(value, (int, float)) or text.isdigit():
+            try:
+                number = float(value)
+                if 20000 <= number <= 100000:
+                    return pd.Timestamp("1899-12-30") + pd.to_timedelta(number, unit="D")
+            except (ValueError, OverflowError):
+                pass
+        for fmt in ("%d/%m/%Y", "%d/%m/%y", "%d-%m-%Y", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y %H:%M:%S"):
+            try:
+                return pd.Timestamp(datetime.strptime(text, fmt))
+            except ValueError:
+                continue
+        return pd.NaT
+    parsed = pd.to_datetime(series.map(parse_one), errors="coerce")
+    invalid = parsed.isna() & series.notna() & (series.astype(str).str.strip() != "")
+    if invalid.any():
+        raise DataProcessingError(f"{int(invalid.sum())} ngày hết hạn không đúng định dạng.")
     return parsed
 
 
 # Cache dữ liệu trong RAM — key = (file_path, mtime, thresholds, today)
 _data_cache: dict = {}
+_cache_lock = threading.RLock()
+MAX_FILE_BYTES = 25 * 1024 * 1024
+MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+REQUIRED_COLUMNS = {InventoryColumns.UPC_CODE, InventoryColumns.ITEM_NAME, InventoryColumns.EXPIRATION_DATE, InventoryColumns.ON_HAND, InventoryColumns.AVAILABLE}
+
+
+def apply_expiration_status(df, today_str, thresholds):
+    df = df.copy()
+    days = (df[InventoryColumns.EXPIRATION_DATE].dt.floor('D') - pd.Timestamp(today_str)).dt.days
+    df[InventoryColumns.DAYS_REMAINING] = days
+    # Keep the existing 30.44-day convention, but classify using unrounded values.
+    months = days / 30.44
+    df[InventoryColumns.MONTHS_REMAINING] = months.round(1)
+    conditions = [days.isna(), days <= 0, months <= thresholds['red_months'], months <= thresholds['orange_months'], months <= thresholds['yellow_months']]
+    df[InventoryColumns.ALERT_LEVEL] = np.select(conditions, [None, 'expired','red','orange','yellow'], default='green')
+    return df
+
 
 
 def _load_data_cached(
     file_path_str: str,
-    file_mtime: float,
+    file_mtime: tuple,
     thresholds_tuple: tuple,
     today_str: str,
 ) -> pd.DataFrame:
@@ -95,6 +130,15 @@ def _load_data_cached(
         return _data_cache[cache_key]
 
     path_obj = Path(file_path_str)
+    if path_obj.stat().st_size > MAX_FILE_BYTES:
+        raise DataProcessingError('File Excel vượt quá 25 MB.')
+    if path_obj.suffix.lower() == '.xlsx':
+        try:
+            with zipfile.ZipFile(path_obj) as archive:
+                if sum(x.file_size for x in archive.infolist()) > MAX_UNCOMPRESSED_BYTES:
+                    raise DataProcessingError('File Excel giải nén quá lớn.')
+        except zipfile.BadZipFile as e:
+            raise DataProcessingError('File XLSX không hợp lệ.') from e
     # Ép kiểu rõ ràng các cột mã định danh để bảo toàn số 0 ở đầu (001234 -> "001234")
     dtype_spec = {
         InventoryColumns.UPC_CODE: str,
@@ -106,16 +150,13 @@ def _load_data_cached(
         InventoryColumns.ITEM_NAME: str,
     }
     try:
-        try:
-            df = pd.read_excel(path_obj, dtype=dtype_spec)
-        except Exception:
-            df = pd.read_excel(path_obj)
+        df = pd.read_excel(path_obj, dtype=dtype_spec, engine="openpyxl" if path_obj.suffix.lower() == ".xlsx" else "xlrd")
     except Exception as e:
-        logger.error(f"Lỗi khi đọc file Excel '{path_obj}': {e}")
-        raise DataProcessingError(f"Lỗi đọc file Excel: {e}") from e
-
-    # Chuẩn hóa tên cột
+        raise DataProcessingError("Không thể đọc báo cáo Excel.") from e
     df.columns = [str(col).strip() for col in df.columns]
+    missing = REQUIRED_COLUMNS - set(df.columns)
+    if missing:
+        raise DataProcessingError("Thiếu cột bắt buộc: " + ", ".join(sorted(missing)))
 
     # Chuẩn hóa các cột văn bản
     text_cols = [
@@ -131,49 +172,18 @@ def _load_data_cached(
         if col in df.columns:
             df[col] = df[col].fillna("").astype(str).str.strip()
 
-    # Chuyển đổi Expiration Date sang datetime
-    if InventoryColumns.EXPIRATION_DATE in df.columns:
-        df[InventoryColumns.EXPIRATION_DATE] = _parse_expiration_dates(df[InventoryColumns.EXPIRATION_DATE])
-    else:
-        df[InventoryColumns.EXPIRATION_DATE] = pd.NaT
-
-    # Tạo cột hiển thị dạng chuỗi DD/MM/YYYY
+    df[InventoryColumns.EXPIRATION_DATE] = _parse_expiration_dates(df[InventoryColumns.EXPIRATION_DATE])
     df[InventoryColumns.EXPIRATION_DATE_STR] = df[InventoryColumns.EXPIRATION_DATE].dt.strftime("%d/%m/%Y").fillna("")
-
-    # Chuyển đổi On Hand và Available sang numeric
-    for num_col in [InventoryColumns.ON_HAND, InventoryColumns.AVAILABLE]:
-        if num_col in df.columns:
-            if df[num_col].dtype == object or pd.api.types.is_string_dtype(df[num_col]):
-                cleaned = df[num_col].astype(str).str.replace(",", "", regex=False).str.strip()
-                df[num_col] = pd.to_numeric(cleaned, errors="coerce").fillna(0)
-            else:
-                df[num_col] = pd.to_numeric(df[num_col], errors="coerce").fillna(0)
-        else:
-            df[num_col] = 0
-
-    # Tính days_remaining theo múi giờ Việt Nam
-    today_vn = pd.Timestamp(today_str)
-    df[InventoryColumns.DAYS_REMAINING] = (df[InventoryColumns.EXPIRATION_DATE].dt.floor("D") - today_vn).dt.days
-
-    # Tính months_remaining (days / 30.44)
-    df[InventoryColumns.MONTHS_REMAINING] = (df[InventoryColumns.DAYS_REMAINING] / 30.44).round(1)
-
-    # Phân loại alert_level — vectorized bằng np.select (10-50x nhanh hơn apply)
-    import numpy as np
+    for num_col in (InventoryColumns.ON_HAND, InventoryColumns.AVAILABLE):
+        original = df[num_col]
+        cleaned = original.astype(str).str.replace(",", "", regex=False).str.strip()
+        values = pd.to_numeric(cleaned, errors="coerce")
+        invalid = original.notna() & original.astype(str).str.strip().ne("") & (~np.isfinite(values))
+        if invalid.any():
+            raise DataProcessingError(f"{int(invalid.sum())} giá trị không hợp lệ tại {num_col}.")
+        df[num_col] = values.fillna(0)
     thresholds_dict = dict(thresholds_tuple) if thresholds_tuple else DEFAULT_THRESHOLDS
-    red_limit = thresholds_dict.get("red_months", 3)
-    orange_limit = thresholds_dict.get("orange_months", 6)
-    yellow_limit = thresholds_dict.get("yellow_months", 12)
-    months = df[InventoryColumns.MONTHS_REMAINING]
-    conditions = [
-        months.isna(),
-        months <= 0,
-        months <= red_limit,
-        months <= orange_limit,
-        months <= yellow_limit,
-    ]
-    choices = [None, AlertLevel.EXPIRED.value, AlertLevel.RED.value, AlertLevel.ORANGE.value, AlertLevel.YELLOW.value]
-    df[InventoryColumns.ALERT_LEVEL] = np.select(conditions, choices, default=AlertLevel.GREEN.value)
+    df = apply_expiration_status(df, today_str, thresholds_dict)
 
     # 4. Tạo chỉ mục tìm kiếm gộp siêu tốc (Pre-computed search index)
     search_parts = []
@@ -215,7 +225,7 @@ class DataService:
         - Trả về bản sao DataFrame độc lập sẵn sàng cho truy vấn
         """
         if file_path is None:
-            file_path = get_latest_data_file()
+            return DataService.load_latest_valid(thresholds)[1]
 
         if file_path is None:
             raise DataFileNotFoundError("Không tìm thấy file Excel tồn kho nào trong thư mục data hoặc thư mục gốc.")
@@ -227,12 +237,23 @@ class DataService:
         if thresholds is None:
             thresholds = load_settings().get("thresholds", DEFAULT_THRESHOLDS)
 
-        mtime = path_obj.stat().st_mtime
+        stat = path_obj.stat()
+        mtime = (stat.st_mtime_ns, stat.st_size)
         th_tuple = tuple(sorted(thresholds.items())) if thresholds else ()
         today_str = str(get_current_vietnam_date())
 
-        df_cached = _load_data_cached(str(path_obj.resolve()), mtime, th_tuple, today_str)
-        return df_cached  # Trả về bản gốc cached — API endpoints chỉ đọc, không cần copy
+        with _cache_lock:
+            return _load_data_cached(str(path_obj.resolve()), mtime, th_tuple, today_str)
+
+    @staticmethod
+    def load_latest_valid(thresholds=None):
+        skipped = 0
+        for path in iter_data_files():
+            try:
+                return path, DataService.load_data(path, thresholds), skipped
+            except (DataProcessingError, OSError, DataFileNotFoundError):
+                skipped += 1
+        raise DataFileNotFoundError('Không có báo cáo tồn kho hợp lệ.')
 
     @staticmethod
     def get_summary(df: pd.DataFrame) -> Dict[str, Any]:
@@ -392,7 +413,7 @@ def _generate_excel_bytes(
     # Chỉ lấy các cột thực sự có trong DataFrame
     cols_to_export = [item for item in display_mapping if item[0] in df.columns]
 
-    with pd.ExcelWriter(buffer, engine="xlsxwriter") as writer:
+    with pd.ExcelWriter(buffer, engine="xlsxwriter", engine_kwargs={"options": {"strings_to_formulas": False, "strings_to_urls": False}}) as writer:
         workbook = writer.book
         sheet_name = "BaoCaoTonKho"
         worksheet = workbook.add_worksheet(sheet_name)
@@ -505,14 +526,20 @@ def _generate_excel_bytes(
                 else:
                     if col_type == "int":
                         try:
-                            num_val = int(float(val)) if pd.notna(val) else 0
+                            if pd.isna(val):
+                                worksheet.write_blank(row_idx, col_idx, None, fmt_num_int_alt if is_alt else fmt_num_int)
+                                continue
+                            num_val = int(float(val))
                         except Exception:
                             num_val = 0
                         worksheet.write_number(row_idx, col_idx, num_val, fmt_num_int_alt if is_alt else fmt_num_int)
 
                     elif col_type == "float":
                         try:
-                            f_val = round(float(val), 1) if pd.notna(val) else 0.0
+                            if pd.isna(val):
+                                worksheet.write_blank(row_idx, col_idx, None, fmt_num_float_alt if is_alt else fmt_num_float)
+                                continue
+                            f_val = round(float(val), 1)
                         except Exception:
                             f_val = 0.0
                         worksheet.write_number(row_idx, col_idx, f_val, fmt_num_float_alt if is_alt else fmt_num_float)

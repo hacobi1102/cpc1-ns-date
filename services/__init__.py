@@ -1,22 +1,15 @@
-"""
-CPC1 Services Package - Tập hợp các dịch vụ nghiệp vụ độc lập.
-"""
-
-from .data_service import DataService, load_inventory_data, get_inventory_summary, filter_inventory_data
-from .scraper_service import NetSuiteScraperService, run_scraper_task
-from .email_service import EmailService, send_alert_notification
-from .scheduler_service import TaskSchedulerService, get_scheduler_service, get_scheduler_execution_log
-
-__all__ = [
-    "DataService",
-    "load_inventory_data",
-    "get_inventory_summary",
-    "filter_inventory_data",
-    "NetSuiteScraperService",
-    "run_scraper_task",
-    "EmailService",
-    "send_alert_notification",
-    "TaskSchedulerService",
-    "get_scheduler_service",
-    "get_scheduler_execution_log",
-]
+"""CPC1 service exports, loaded lazily to avoid loading Selenium for data-only work."""
+from importlib import import_module
+_EXPORTS = {
+    "DataService": "data_service", "load_inventory_data": "data_service",
+    "get_inventory_summary": "data_service", "filter_inventory_data": "data_service",
+    "NetSuiteScraperService": "scraper_service", "run_scraper_task": "scraper_service",
+    "EmailService": "email_service", "send_alert_notification": "email_service",
+    "TaskSchedulerService": "scheduler_service", "get_scheduler_service": "scheduler_service",
+    "get_scheduler_execution_log": "scheduler_service",
+}
+__all__ = list(_EXPORTS)
+def __getattr__(name):
+    if name not in _EXPORTS:
+        raise AttributeError(name)
+    return getattr(import_module(f".{_EXPORTS[name]}",__name__),name)

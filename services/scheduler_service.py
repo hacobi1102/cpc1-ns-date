@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 
-from core.config import DATA_DIR, ensure_data_dir, load_settings
+from core.config import DATA_DIR, ensure_data_dir, load_settings, _atomic_json
 from core.logger import setup_logger
 
 logger = setup_logger("SchedulerService")
@@ -91,7 +91,7 @@ class TaskSchedulerService:
                 t_str = data_fetch_cfg.get("time", "06:00")
                 times_list = [t_str] if t_str else ["06:00"]
 
-            valid_times = [t.strip() for t in times_list if t and isinstance(t, str) and t.strip()]
+            valid_times = list(dict.fromkeys(t.strip() for t in times_list if t and isinstance(t, str) and t.strip()))
             if not valid_times:
                 valid_times = ["06:00"]
 
@@ -222,8 +222,7 @@ class TaskSchedulerService:
                 logs.append(entry)
                 # Giữ tối đa 50 log gần nhất
                 logs = logs[-50:]
-                with open(LOG_FILE, "w", encoding="utf-8") as f:
-                    json.dump(logs, f, ensure_ascii=False, indent=2)
+                _atomic_json(LOG_FILE, logs)
             except Exception as e:
                 logger.warning(f"Không thể ghi scheduler log: {e}")
 

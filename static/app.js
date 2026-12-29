@@ -37,6 +37,12 @@ const app = (function () {
     let dtDetails = null;
     let overviewLoaded = false;
     let lastFilterKey = '';
+    let currentRole = null;
+    const appFetch = async (url, options) => {
+        const response = await fetch(url, options);
+        if (response.status === 401 && !url.startsWith('/api/auth/')) location.replace('/login');
+        return response;
+    };
 
     // Helper: Định dạng số kiểu Việt Nam (dấu chấm phân cách hàng nghìn)
     function fmtVN(val) {
@@ -57,8 +63,7 @@ const app = (function () {
 
     // Helper: Header xác thực
     function authHeaders() {
-        const token = localStorage.getItem('admin_token') || '';
-        return token ? { 'Authorization': `Bearer ${token}` } : {};
+        return {}; // Same-origin HttpOnly session cookie; never store bearer tokens in JS.
     }
 
     // Helper: Hiển thị Toast thông báo hiện đại (Success, Warning, Error, Info)
@@ -119,13 +124,13 @@ const app = (function () {
         if (targetContent) targetContent.classList.add('active');
 
         if (tabName === 'overview') {
-            loadOverview();
+            loadOverview(true);
         } else if (tabName === 'short-expiry') {
-            loadShortExpiry();
+            loadShortExpiry(true);
         } else if (tabName === 'details') {
-            loadDetails();
+            loadFilters().then(() => loadDetails(true));
         } else if (tabName === 'settings') {
-            if (localStorage.getItem('admin_token')) {
+            if (currentRole === 'admin') {
                 loadSettings();
             }
         }
@@ -135,16 +140,19 @@ const app = (function () {
     async function loadOverview(force = false) {
         if (overviewLoaded && !force) return;
         try {
-            const res = await fetch('/api/overview');
+            const res = await appFetch('/api/overview');
             if (!res.ok) return;
             const data = await res.json();
-            if (!data.has_data) return;
+            if (!data.has_data) {
+                document.getElementById('file-info-badge').textContent = data.file_info?.warning || 'Không có dữ liệu hợp lệ';
+                return;
+            }
             overviewLoaded = true;
 
             // Thông tin file
             const fInfo = data.file_info || {};
             document.getElementById('file-info-badge').innerHTML = 
-                `🕐 Cập nhật: <b>${fInfo.file_time || 'N/A'}</b>`;
+                '🕐 Cập nhật: <b>' + escapeHtml(fInfo.file_time || 'N/A') + '</b>' + (fInfo.warning ? '<br>⚠️ ' + escapeHtml(fInfo.warning) : '');
 
             // 5 Thẻ KPI Cards
             const th = data.thresholds || { red_months: 3, orange_months: 6, yellow_months: 12 };
@@ -408,7 +416,7 @@ const app = (function () {
     // 6. Tab 3: Chi tiết tồn kho & Bộ lọc
     async function loadFilters() {
         try {
-            const res = await fetch('/api/filters');
+            const res = await appFetch('/api/filters');
             if (!res.ok) return;
             const data = await res.json();
 
@@ -417,6 +425,7 @@ const app = (function () {
             populateSelect('filter-status', data.statuses || []);
 
             const alertSel = document.getElementById('filter-alert');
+            const selectedAlert = alertSel.value;
             alertSel.innerHTML = '<option value="">Tất cả</option>';
             (data.alert_levels || []).forEach(item => {
                 const opt = document.createElement('option');
@@ -424,6 +433,7 @@ const app = (function () {
                 opt.textContent = item.label;
                 alertSel.appendChild(opt);
             });
+            if ([...alertSel.options].some(x=>x.value===selectedAlert)) alertSel.value=selectedAlert;
         } catch (e) {
             console.error("Lỗi nạp bộ lọc:", e);
         }
@@ -432,6 +442,7 @@ const app = (function () {
     function populateSelect(elemId, list) {
         const sel = document.getElementById(elemId);
         if (!sel) return;
+        const selected = sel.value;
         sel.innerHTML = '<option value="">Tất cả</option>';
         list.forEach(val => {
             const opt = document.createElement('option');
@@ -439,6 +450,7 @@ const app = (function () {
             opt.textContent = val;
             sel.appendChild(opt);
         });
+        if ([...sel.options].some(x=>x.value===selected)) sel.value=selected;
     }
 
     async function loadDetails(force = false) {
@@ -535,7 +547,7 @@ const app = (function () {
                 url += `&bc=${encodeURIComponent(bc)}&loc=${encodeURIComponent(loc)}&status=${encodeURIComponent(status)}&alert=${encodeURIComponent(alertVal)}`;
             }
 
-            const res = await fetch(url);
+            const res = await appFetch(url);
             if (!res.ok) {
                 const errData = await res.json().catch(() => ({ detail: 'Không thể xuất file' }));
                 showToast(errData.detail || 'Không thể xuất file Excel!', 'error');
@@ -581,19 +593,20 @@ const app = (function () {
         errElem.classList.add('hidden');
 
         try {
-            const res = await fetch('/api/auth/unlock', {
+            const res = await appFetch('/api/auth/unlock', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password: pwd })
             });
             const data = await res.json();
-            if (data.success && data.token) {
-                localStorage.setItem('admin_token', data.token);
+            if (data.success && data.role === 'admin') {
+                currentRole = 'admin';
                 document.getElementById('settings-locked').classList.add('hidden');
                 document.getElementById('settings-unlocked').classList.remove('hidden');
                 document.getElementById('admin-pwd').value = '';
                 loadSettings();
             } else {
+                errElem.textContent = data.message || 'Mật khẩu không chính xác!';
                 errElem.classList.remove('hidden');
             }
         } catch (e) {
@@ -601,14 +614,9 @@ const app = (function () {
         }
     }
 
-    function lockSettings() {
-        const token = localStorage.getItem('admin_token');
-        if (token) {
-            fetch('/api/auth/lock', { method: 'POST', headers: authHeaders() });
-        }
-        localStorage.removeItem('admin_token');
-        document.getElementById('settings-unlocked').classList.add('hidden');
-        document.getElementById('settings-locked').classList.remove('hidden');
+    async function lockSettings() {
+        try { await appFetch('/api/auth/lock', {method:'POST'}); }
+        finally { localStorage.removeItem('admin_token'); location.replace('/login'); }
     }
 
     function toggleEmailMode() {
@@ -661,11 +669,8 @@ const app = (function () {
 
     async function loadSettings() {
         try {
-            const res = await fetch('/api/settings', { headers: authHeaders() });
-            if (res.status === 401) {
-                lockSettings();
-                return;
-            }
+            const res = await appFetch('/api/settings', { headers: authHeaders() });
+            if (!res.ok) return;
             const resData = await res.json();
             const cfg = resData.settings || {};
 
@@ -724,7 +729,7 @@ const app = (function () {
 
     async function loadSchedulerLog() {
         try {
-            const res = await fetch('/api/scheduler/log');
+            const res = await appFetch('/api/scheduler/log');
             if (!res.ok) return;
             const data = await res.json();
             const logs = data.log || [];
@@ -822,7 +827,7 @@ const app = (function () {
             btn.disabled = true;
             btn.innerText = '⏳ Đang lưu...';
 
-            const res = await fetch('/api/settings', {
+            const res = await appFetch('/api/settings', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeaders() },
                 body: JSON.stringify(payload)
@@ -835,7 +840,9 @@ const app = (function () {
                 showToast(data.message, 'success');
                 document.getElementById('admin-new-pwd').value = '';
                 loadSettings();
-                loadOverview();
+                loadOverview(true);
+                if (dtShort) dtShort.ajax.reload(updateShortStats,false);
+                if (dtDetails) loadFilters().then(() => loadDetails(true));
             } else {
                 showToast(data.message || 'Không thể lưu cài đặt.', 'error');
             }
@@ -852,7 +859,7 @@ const app = (function () {
     async function resetSettings() {
         if (!confirm('Bạn có chắc chắn muốn khôi phục cài đặt mặc định?')) return;
         try {
-            const res = await fetch('/api/settings/reset', {
+            const res = await appFetch('/api/settings/reset', {
                 method: 'POST',
                 headers: authHeaders()
             });
@@ -885,7 +892,7 @@ const app = (function () {
         statusElem.innerText = '⏳ Đang thử đăng nhập NetSuite...';
 
         try {
-            const res = await fetch('/api/scraper/test', {
+            const res = await appFetch('/api/scraper/test', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeaders() },
                 body: JSON.stringify({ email, password: pwd, url })
@@ -917,7 +924,7 @@ const app = (function () {
         statusElem.innerText = '⏳ Đang cào dữ liệu từ NetSuite (có thể mất 1-2 phút)...';
 
         try {
-            const res = await fetch('/api/scraper/fetch', {
+            const res = await appFetch('/api/scraper/fetch', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeaders() },
                 body: JSON.stringify({ netsuite: { email, password: pwd, url } })
@@ -931,7 +938,7 @@ const app = (function () {
                 overviewLoaded = false;
                 loadOverview(true);
                 if (dtShort) dtShort.ajax.reload(updateShortStats, false);
-                if (dtDetails) loadDetails(true);
+                if (dtDetails) loadFilters().then(() => loadDetails(true));
             }
         } catch (e) {
             btn.disabled = false;
@@ -968,7 +975,7 @@ const app = (function () {
         };
 
         try {
-            const res = await fetch('/api/email/test', {
+            const res = await appFetch('/api/email/test', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', ...authHeaders() },
                 body: JSON.stringify(payload)
@@ -988,6 +995,7 @@ const app = (function () {
     let selectedUploadFile = null;
 
     function openUploadModal() {
+        if (currentRole !== 'admin') { showToast('Chỉ quản trị viên được tải file.', 'warning'); return; }
         clearSelectedFile();
         const modal = document.getElementById('modal-upload');
         if (modal) modal.classList.remove('hidden');
@@ -1059,7 +1067,7 @@ const app = (function () {
         }
 
         try {
-            const res = await fetch('/api/data/upload', {
+            const res = await appFetch('/api/data/upload', {
                 method: 'POST',
                 body: formData
             });
@@ -1071,7 +1079,7 @@ const app = (function () {
                 overviewLoaded = false;
                 loadOverview(true);
                 if (dtShort) dtShort.ajax.reload(updateShortStats, false);
-                if (dtDetails) loadDetails(true);
+                if (dtDetails) loadFilters().then(() => loadDetails(true));
             } else {
                 showToast(data.detail || data.message || 'Tải file thất bại!', 'error');
             }
@@ -1091,14 +1099,14 @@ const app = (function () {
         if (icon) icon.classList.add('animate-spin');
 
         try {
-            const res = await fetch('/api/data/refresh', { method: 'POST' });
+            const res = await appFetch('/api/data/refresh', { method: 'POST' });
             const data = await res.json();
             if (data.success) {
                 showToast(data.message, 'success');
                 overviewLoaded = false;
                 loadOverview(true);
                 if (dtShort) dtShort.ajax.reload(updateShortStats, false);
-                if (dtDetails) loadDetails(true);
+                if (dtDetails) loadFilters().then(() => loadDetails(true));
             } else {
                 showToast(data.message, 'warning');
             }
@@ -1111,19 +1119,32 @@ const app = (function () {
     }
 
     // 9. Khởi tạo ứng dụng
-    function init() {
+    async function init() {
+        localStorage.removeItem('admin_token');
+        try {
+            const response = await appFetch('/api/auth/status');
+            if (!response.ok) { location.replace('/login'); return; }
+            currentRole = (await response.json()).role;
+        } catch (e) { location.replace('/login'); return; }
         switchTab('overview');
         loadFilters();
+        $(document).ajaxError(function (_, xhr) { if (xhr.status === 401) location.replace('/login'); });
+        const refreshVisible = () => {
+            if (document.hidden) return;
+            if (document.getElementById('tab-overview')?.classList.contains('active')) loadOverview(true);
+            if (document.getElementById('tab-short-expiry')?.classList.contains('active')) loadShortExpiry(true);
+            if (document.getElementById('tab-details')?.classList.contains('active')) loadFilters().then(() => loadDetails(true));
+        };
+        document.addEventListener('visibilitychange', refreshVisible);
+        setInterval(refreshVisible, 5 * 60 * 1000);
 
-        if (localStorage.getItem('admin_token')) {
+        if (currentRole === 'admin') {
             document.getElementById('settings-locked')?.classList.add('hidden');
             document.getElementById('settings-unlocked')?.classList.remove('hidden');
         }
 
         // Bắt sự kiện phím Enter trong ô mật khẩu admin
-        document.getElementById('admin-pwd')?.addEventListener('keydown', function (e) {
-            if (e.key === 'Enter') unlockSettings();
-        });
+
 
         // Bắt sự kiện Drag & Drop cho Upload Modal Dropzone
         const dropzone = document.getElementById('dropzone');

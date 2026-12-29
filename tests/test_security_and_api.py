@@ -1,152 +1,249 @@
-"""
-tests/test_security_and_api.py - Kiểm thử bảo mật, che giấu credentials và các FastAPI API endpoints.
-"""
-
+"""HTTP and regression tests. All data, credentials and side effects are synthetic."""
+import copy
+import io
 import json
+import os
 from pathlib import Path
+from unittest.mock import patch
+from datetime import date, timedelta
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+import app as web
+from core import config as cfg, auth
+from core.constants import InventoryColumns as C
+from services import data_service as ds
+from services.inventory_store import publish_inventory
 
-from app import app
-from core.config import get_masked_settings, save_settings, load_settings, DEFAULT_SETTINGS
+ORIGIN = {"Origin":"http://testserver"}
 
+def book(rows):
+    output = io.BytesIO()
+    pd.DataFrame(rows).to_excel(output,index=False,engine="openpyxl")
+    return output.getvalue()
+
+def row(days=1, upc="001"):
+    return {C.ITEM_NAME:"Synthetic",C.UPC_CODE:upc,C.EXPIRATION_DATE:(date.today()+timedelta(days=days)).strftime("%d/%m/%Y"),C.ON_HAND:10,C.AVAILABLE:9}
 
 @pytest.fixture
-def client():
-    """Tạo TestClient cho FastAPI app."""
-    return TestClient(app)
+def setup(tmp_path,monkeypatch):
+    for key in ("ADMIN_PASSWORD","VIEWER_PASSWORD","CPC1_COOKIE_SECURE","NETSUITE_PASSWORD","RED_MONTHS","ORANGE_MONTHS","YELLOW_MONTHS"):
+        monkeypatch.delenv(key,raising=False)
+    monkeypatch.setattr(cfg,"DATA_DIR",tmp_path)
+    monkeypatch.setattr(cfg,"BASE_DIR",tmp_path)
+    monkeypatch.setattr(cfg,"SETTINGS_FILE",tmp_path/"settings.json")
+    monkeypatch.setattr(cfg,"FALLBACK_SETTINGS_FILE",tmp_path/"fallback.json")
+    settings=copy.deepcopy(cfg.DEFAULT_SETTINGS)
+    settings["admin_password"]="test-admin-password"
+    cfg.SETTINGS_FILE.write_text(json.dumps(settings),encoding="utf-8")
+    (tmp_path/"report.xlsx").write_bytes(book([row()]))
+    with web._data_lock:
+        web._df_cache.update(df=None,settings=None,key=None,path="",mtime=0.0)
+        web._overview_cache["data"]=None
+    with auth._lock:
+        auth._sessions.clear(); auth._attempts.clear(); auth._global_failures.clear()
+    with ds._cache_lock: ds._data_cache.clear()
+    return tmp_path
 
+@pytest.fixture
+def client(setup):
+    return TestClient(web.app)
 
-def test_get_masked_settings():
-    """Kiểm tra việc che giấu thông tin xác thực nhạy cảm."""
-    raw = {
-        "netsuite": {"email": "user@cpc1.com", "password": "SecretPassword123"},
-        "email": {
-            "gmail_api": {
-                "client_id": "client_id_123",
-                "client_secret": "secret_abc",
-                "refresh_token": "refresh_xyz",
-            }
-        },
-        "admin_password": "supersecretpassword",
-    }
-    masked = get_masked_settings(raw)
+@pytest.fixture
+def admin(client):
+    r=client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN)
+    assert r.status_code==200, r.text
+    return client
 
-    assert masked["netsuite"]["password"] == "******"
-    assert masked["netsuite"]["has_password"] is True
-    assert masked["email"]["gmail_api"]["client_secret"] == "******"
-    assert masked["email"]["gmail_api"]["refresh_token"] == "******"
-    assert masked["admin_password"] == "******"
-    assert masked["netsuite"]["email"] == "user@cpc1.com"
+def test_public_login_only(client):
+    assert client.get("/",follow_redirects=False).status_code==303
+    assert client.get("/login").status_code==200
+    for path in ("/api/overview","/api/details","/api/export","/api/short-expiry","/api/filters","/api/settings","/api/scheduler/log"):
+        assert client.get(path).status_code==401,path
+    assert client.post("/api/data/upload",files={"file":("a.xlsx",book([row()]))}).status_code==401
+    assert client.post("/api/data/refresh").status_code==401
 
+def test_admin_flow(admin):
+    assert "HttpOnly" in admin.cookies.jar._cookies["testserver.local"]["/"][auth.COOKIE_NAME]._rest
+    assert admin.get("/").status_code==200
+    assert admin.get("/api/settings").json()["settings"]["admin_password"]=="******"
+    assert admin.get("/api/overview").json()["summary"]["total_lots"]==1
+    assert admin.get("/api/details").json()["count"]==1
+    assert admin.get("/api/filters").status_code==200
+    assert admin.get("/api/short-expiry").json()["count"]==1
+    assert admin.post("/api/data/refresh",headers=ORIGIN).json()["success"]
+    export=admin.get("/api/export")
+    assert export.status_code==200
+    assert len(pd.read_excel(io.BytesIO(export.content),skiprows=3))==1
 
-def test_save_settings_preserves_masked_secrets(tmp_path, monkeypatch):
-    """Kiểm tra khi client gửi lại ****** thì server không ghi đè mất mật khẩu cũ."""
-    fake_settings = tmp_path / "settings.json"
-    initial = {
-        "netsuite": {"email": "user@cpc1.com", "password": "OriginalPassword123"},
-        "admin_password": "RealAdminPassword",
-        "thresholds": {"red_months": 3, "orange_months": 6, "yellow_months": 12},
-    }
-    with open(fake_settings, "w", encoding="utf-8") as f:
-        json.dump(initial, f)
+def test_viewer_permissions(client,monkeypatch):
+    monkeypatch.setenv("VIEWER_PASSWORD","test-viewer-password")
+    assert client.post("/api/auth/login",json={"password":"test-viewer-password"},headers=ORIGIN).status_code==200
+    assert client.get("/api/details").status_code==200
+    assert client.get("/api/export").status_code==200
+    assert client.get("/api/settings").status_code==403
+    assert client.post("/api/data/upload",headers=ORIGIN,files={"file":("a.xlsx",book([row()]))}).status_code==403
+    assert client.post("/api/data/refresh",headers=ORIGIN).status_code==403
+    assert client.post("/api/auth/unlock",headers=ORIGIN,json={"password":"test-admin-password"}).status_code==200
+    assert client.get("/api/settings").status_code==200
 
-    import core.config as cfg_mod
-    monkeypatch.setattr(cfg_mod, "SETTINGS_FILE", fake_settings)
-    monkeypatch.setattr(cfg_mod, "FALLBACK_SETTINGS_FILE", fake_settings)
+def test_csrf_logout_and_revocation(admin):
+    assert admin.post("/api/data/refresh",headers={"Origin":"https://evil.invalid"}).status_code==403
+    assert admin.post("/api/data/refresh").status_code==403
+    assert admin.post("/api/auth/lock",headers=ORIGIN).status_code==200
+    assert admin.get("/api/details").status_code==401
+    assert admin.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN).status_code==200
+    cfg.save_settings({"admin_password":"changed-password"})
+    assert admin.get("/api/details").status_code==401
 
-    # Client gửi cập nhật với password mask "******"
-    payload = {
-        "netsuite": {"email": "updated@cpc1.com", "password": "******"},
-        "admin_password": "******",
-    }
-    save_settings(payload)
+def test_expiry_and_rate_limit(client,monkeypatch):
+    assert client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN).status_code==200
+    for token,(role,expiry,fingerprint) in list(auth._sessions.items()):
+        auth._sessions[token]=(role,0,fingerprint)
+    assert client.get("/api/details").status_code==401
+    client.cookies.clear()
+    for _ in range(auth.MAX_FAILURES):
+        assert client.post("/api/auth/login",json={"password":"wrong"},headers=ORIGIN).status_code==401
+    assert client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN).status_code==429
 
-    # Kiểm tra lại nội dung sau lưu
-    loaded = load_settings()
-    assert loaded["netsuite"]["email"] == "updated@cpc1.com"
-    assert loaded["netsuite"]["password"] == "OriginalPassword123"
-    assert loaded["admin_password"] == "RealAdminPassword"
+def test_no_default_password(client):
+    cfg.SETTINGS_FILE.write_text('{"admin_password":"admin"}',encoding="utf-8")
+    assert client.post("/api/auth/login",json={"password":"admin"},headers=ORIGIN).status_code==401
 
+def test_upload_validation_and_atomic_publish(admin,setup):
+    original=(setup/"report.xlsx").read_bytes()
+    for fname,content in [("a.txt",b"x"),("a.xlsx",b""),("a.xlsx",b"broken"),("a.xlsx",book([{"wrong":"data"}]))]:
+        r=admin.post("/api/data/upload",headers=ORIGIN,files={"file":(fname,content)})
+        assert r.status_code==400,r.text
+        assert list(setup.glob("*.xlsx"))==[setup/"report.xlsx"]
+        assert (setup/"report.xlsx").read_bytes()==original
+    good=admin.post("/api/data/upload",headers=ORIGIN,files={"file":("good.xlsx",book([row(),row(upc="002")]))},data={"last_modified":"1"})
+    assert good.status_code==200,good.text
+    assert good.json()["rows_count"]==2
+    assert admin.get("/api/overview").json()["summary"]["total_lots"]==2
+    assert admin.get("/api/details").json()["count"]==2
 
-def test_api_auth_unlock_flow(client):
-    """Kiểm tra xác thực mật khẩu admin và bảo vệ endpoint có xác thực."""
-    # Thử mật khẩu sai
-    res_wrong = client.post("/api/auth/unlock", json={"password": "wrong_password_xyz"})
-    assert res_wrong.status_code == 200
-    assert res_wrong.json()["success"] is False
+def test_missing_date_and_rollover(admin,setup,monkeypatch):
+    r=admin.get("/api/details").json()["items"][0]
+    assert r[C.DAYS_REMAINING]==1 and r["alert_level"]=="red"
+    # New date without updating original file.
+    tomorrow=date.today()+timedelta(days=1)
+    monkeypatch.setattr(ds,"get_current_vietnam_date",lambda:tomorrow)
+    monkeypatch.setattr(web,"get_current_vietnam_date",lambda:tomorrow)
+    assert admin.get("/api/details").json()["items"][0]["alert_level"]=="expired"
+    assert admin.get("/api/overview").json()["summary"]["alert_counts"]["expired"]==1
 
-    # Thử truy cập settings khi chưa có token
-    res_unauth = client.get("/api/settings")
-    assert res_unauth.status_code == 401
+def test_external_file_cache_and_fallback(admin,setup):
+    assert admin.get("/api/overview").json()["summary"]["total_lots"]==1
+    new=setup/"new.xlsx"
+    new.write_bytes(book([row(),row(upc="002")]))
+    old=(setup/"report.xlsx").stat().st_mtime_ns
+    os.utime(new,ns=(old+1_000_000,old+1_000_000))
+    assert admin.get("/api/overview").json()["summary"]["total_lots"]==2
+    bad=setup/"bad.xlsx"; bad.write_bytes(b"broken")
+    os.utime(bad,ns=(old+2_000_000,old+2_000_000))
+    r=admin.get("/api/overview").json()
+    assert r["summary"]["total_lots"]==2 and r["file_info"]["warning"]
+    assert admin.get("/api/details").json()["count"]==2
+    assert not admin.post("/api/data/refresh",headers=ORIGIN).json()["success"]
 
-    # Thử với token giả
-    res_bad_token = client.get("/api/settings", headers={"Authorization": "Bearer fake_token"})
-    assert res_bad_token.status_code == 401
+def test_config_atomic_and_env_isolation(setup,monkeypatch):
+    monkeypatch.setenv("NETSUITE_PASSWORD","test-env-secret")
+    cfg.save_settings({"thresholds":{"red_months":2}})
+    raw=json.loads(cfg.SETTINGS_FILE.read_text(encoding="utf-8"))
+    assert raw["netsuite"]["password"]!="test-env-secret"
+    assert cfg.load_settings()["netsuite"]["password"]=="test-env-secret"
+    monkeypatch.delenv("NETSUITE_PASSWORD")
+    assert cfg.load_settings()["netsuite"]["password"]!="test-env-secret"
+    before=cfg.SETTINGS_FILE.read_bytes()
+    with patch.object(cfg.os,"replace",side_effect=OSError("synthetic failure")):
+        with pytest.raises(Exception):
+            cfg.save_settings({"thresholds":{"red_months":1}})
+    assert cfg.SETTINGS_FILE.read_bytes()==before
+    with pytest.raises(Exception):
+        cfg.save_settings({"thresholds":{"red_months":10}})
+    assert cfg.SETTINGS_FILE.read_bytes()==before
 
+def test_scraper_staging_and_lock(setup,monkeypatch):
+    from services import scraper_service as scraper
+    class Fake:
+        def __init__(self,**kw): self.directory=Path(kw["download_dir"])
+        def __enter__(self): return self
+        def __exit__(self,*args): pass
+        def login(self): return True
+        def download_inventory(self):
+            p=self.directory/"report.xlsx"; p.write_bytes(book([row(),row(upc="002")])); return p
+    monkeypatch.setattr(scraper,"NetSuiteScraperService",Fake)
+    cfg_={"netsuite":{"email":"fake@example.invalid","password":"fake","url":"https://example.invalid"}}
+    assert scraper.run_scraper_task(cfg_)[0]
+    assert len(ds.DataService.load_data())==2
+    original=(setup/"report.xlsx").read_bytes()
+    def corrupt(self):
+        p=self.directory/"report.xlsx"; p.write_bytes(b"broken"); return p
+    monkeypatch.setattr(Fake,"download_inventory",corrupt)
+    assert not scraper.run_scraper_task(cfg_)[0]
+    assert (setup/"report.xlsx").read_bytes()==original
+    assert scraper._scraper_execution_lock.acquire(False)
+    try: assert not scraper.run_scraper_task(cfg_)[0]
+    finally: scraper._scraper_execution_lock.release()
 
-def test_api_public_endpoints(client):
-    """Kiểm tra các endpoint đọc dữ liệu công khai."""
-    res_overview = client.get("/api/overview")
-    assert res_overview.status_code == 200
-    assert "has_data" in res_overview.json()
+def test_webhook_false_positive(monkeypatch):
+    from services.email_service import EmailService
+    from core.exceptions import EmailDeliveryError
+    class Response:
+        status_code=200
+        def json(self): raise ValueError("not JSON")
+    monkeypatch.setattr("requests.post",lambda *a,**k:Response())
+    with pytest.raises(EmailDeliveryError):
+        EmailService(google_sheets_webhook_url="https://example.invalid").send_email(["test@example.invalid"],"test","test")
 
-    res_filters = client.get("/api/filters")
-    assert res_filters.status_code == 200
-    assert "alert_levels" in res_filters.json()
+def test_template_traversal_blocked(client):
+    assert client.get("/templates/../app.py").status_code in (400,404)
+    assert client.get("/templates/index.html").status_code==404
 
-    res_short = client.get("/api/short-expiry")
-    assert res_short.status_code == 200
-    assert "items" in res_short.json()
+def test_masked_secrets_preserved(setup):
+    initial=copy.deepcopy(cfg.DEFAULT_SETTINGS)
+    initial["admin_password"]="test-admin-password"
+    initial["netsuite"]["password"]="fake-ns-password"
+    initial["email"]["gmail_api"]={"client_id":"fake","client_secret":"fake-secret","refresh_token":"fake-token"}
+    cfg.SETTINGS_FILE.write_text(json.dumps(initial),encoding="utf-8")
+    masked=cfg.get_masked_settings()
+    assert masked["netsuite"]["password"]=="******"
+    assert masked["email"]["gmail_api"]["client_secret"]=="******"
+    assert masked["email"]["gmail_api"]["refresh_token"]=="******"
+    cfg.save_settings(masked)
+    assert cfg.load_settings()["netsuite"]["password"]=="fake-ns-password"
+    assert cfg.load_settings()["email"]["gmail_api"]["refresh_token"]=="fake-token"
 
-    res_details = client.get("/api/details")
-    assert res_details.status_code == 200
-    assert "items" in res_details.json()
+def test_threshold_boundary_and_invalid_dates(setup):
+    path=setup/"boundary.xlsx"
+    path.write_bytes(book([row(92),row(91),row(1),row(0)]))
+    data=ds.DataService.load_data(path)
+    assert list(data["alert_level"])==["orange","red","red","expired"]
+    bad=setup/"dates.xlsx"
+    bad.write_bytes(book([{**row(),C.EXPIRATION_DATE:"not a date"}]))
+    from core.exceptions import DataProcessingError
+    with pytest.raises(DataProcessingError): ds.DataService.load_data(bad)
 
+def test_export_literal_formula_text(setup):
+    from openpyxl import load_workbook
+    path=setup/"formula.xlsx"
+    # Write literal formula-like product text, not a workbook formula.
+    with pd.ExcelWriter(path,engine="xlsxwriter",engine_kwargs={"options":{"strings_to_formulas":False}}) as writer:
+        pd.DataFrame([{**row(),C.ITEM_NAME:"=1+1"}]).to_excel(writer,index=False)
+    result=ds.DataService.export_to_excel_buffer(ds.DataService.load_data(path))
+    ws=load_workbook(result).active
+    assert ws["B5"].value=="=1+1" and ws["B5"].data_type=="s"
 
-def test_template_path_traversal_blocked(client):
-    """Kiểm tra chặn Path Traversal trong /templates/{filename}."""
-    res = client.get("/templates/../app.py")
-    assert res.status_code in (404, 400)
+def test_config_fallback(setup):
+    cfg.save_settings({"thresholds":{"red_months":2}})
+    cfg.SETTINGS_FILE.write_text("broken",encoding="utf-8")
+    assert cfg.load_settings()["thresholds"]["red_months"]==2
 
-
-def test_root_serves_jinja2_template(client):
-    """Kiểm tra root / phục vụ template Jinja2 với đầy đủ navbar, KPI, và toast container."""
-    res = client.get("/")
-    assert res.status_code == 200
-    html = res.text
-    assert "CPC1 - Tồn kho & Hạn sử dụng" in html
-    assert "toast-container" in html
-    assert "modal-upload" in html
-    assert "tab-overview" in html
-    assert "tab-short-expiry" in html
-    assert "tab-details" in html
-    assert "tab-settings" in html
-
-
-def test_api_data_refresh(client):
-    """Kiểm tra endpoint POST /api/data/refresh."""
-    res = client.post("/api/data/refresh")
-    assert res.status_code == 200
-    data = res.json()
-    assert "success" in data
-    assert "file_info" in data
-
-
-def test_api_data_upload_validation(client):
-    """Kiểm tra kiểm soát định dạng và tính hợp lệ khi upload file Excel."""
-    # 1. Từ chối file không phải Excel (.txt)
-    res_bad_ext = client.post(
-        "/api/data/upload",
-        files={"file": ("test.txt", b"dummy content", "text/plain")}
-    )
-    assert res_bad_ext.status_code == 400
-    assert "Excel" in res_bad_ext.json()["detail"]
-
-    # 2. Từ chối file rỗng (0 bytes)
-    res_empty = client.post(
-        "/api/data/upload",
-        files={"file": ("empty.xlsx", b"", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
-    )
-    assert res_empty.status_code == 400
-    assert "rỗng" in res_empty.json()["detail"]
+def test_viewer_local_env_fallback(client,setup,monkeypatch):
+    (setup/".env").write_text("VIEWER_PASSWORD=test-local-viewer\n",encoding="utf-8")
+    assert client.post("/api/auth/login",json={"password":"test-local-viewer"},headers=ORIGIN).json()["role"]=="viewer"
+    assert client.get("/api/settings").status_code==403
+    monkeypatch.setenv("VIEWER_PASSWORD","test-host-viewer")
+    assert client.get("/api/details").status_code==401
+    assert client.post("/api/auth/login",json={"password":"test-host-viewer"},headers=ORIGIN).json()["role"]=="viewer"

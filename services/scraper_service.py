@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import threading
 import time
+from urllib.parse import urljoin, urlsplit
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -31,6 +32,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 from core.config import DATA_DIR, ensure_data_dir, load_settings
 from core.exceptions import NetSuiteDownloadError, NetSuiteLoginError, ScraperError
+from services.inventory_store import publish_inventory
 from core.logger import setup_logger
 
 logger = setup_logger("ScraperService")
@@ -543,10 +545,12 @@ class NetSuiteScraperService:
     def _download_via_requests(self, download_url: str) -> Optional[Path]:
         """Tải file trực tiếp qua HTTP requests sử dụng cookie phiên làm việc của NetSuite."""
         try:
-            if not download_url.startswith("http"):
-                download_url = f"https://9363397.app.netsuite.com{download_url}"
+            download_url = urljoin("https://9363397.app.netsuite.com",download_url)
+            parsed = urlsplit(download_url)
+            if parsed.scheme != "https" or not (parsed.hostname == "netsuite.com" or (parsed.hostname or "").endswith(".netsuite.com")):
+                raise NetSuiteDownloadError("URL tải về không thuộc NetSuite.")
 
-            logger.info(f"Thử tải trực tiếp qua HTTP requests: {download_url}")
+            logger.info("Thử tải trực tiếp qua HTTP requests từ NetSuite.")
             session = requests.Session()
             for cookie in self.driver.get_cookies():
                 session.cookies.set(cookie["name"], cookie["value"], domain=cookie.get("domain", ""))
@@ -559,22 +563,34 @@ class NetSuiteScraperService:
                 "Referer": self.url,
             }
 
-            resp = session.get(download_url, headers=headers, stream=True, timeout=120)
-            if resp.status_code == 200 and len(resp.content) > 500:
-                cd = resp.headers.get("content-disposition", "")
-                fname = "Bao_cao_ton_kho.xlsx"
-                if "filename=" in cd:
-                    fname = cd.split("filename=")[-1].strip("\"' ")
-                elif not fname.endswith((".xlsx", ".xls", ".csv")):
-                    fname = f"Bao_cao_ton_kho_{int(time.time())}.xlsx"
-
-                target_path = self.download_dir / fname
-                with open(target_path, "wb") as f:
-                    f.write(resp.content)
-
-                if target_path.exists() and target_path.stat().st_size > 0:
-                    logger.info(f"Đã tải thành công qua HTTP requests: {target_path} ({target_path.stat().st_size:,} bytes)")
-                    return target_path
+            # Follow only HTTPS NetSuite redirects, closing all HTTP bodies.
+            try:
+                for _ in range(4):
+                    with session.get(download_url,headers=headers,stream=True,timeout=120,allow_redirects=False) as resp:
+                        if resp.is_redirect:
+                            download_url = urljoin(download_url,resp.headers["location"])
+                            parsed = urlsplit(download_url)
+                            if parsed.scheme!="https" or not (parsed.hostname=="netsuite.com" or (parsed.hostname or "").endswith(".netsuite.com")):
+                                return None
+                            continue
+                        if resp.status_code != 200:
+                            return None
+                        cd = resp.headers.get("content-disposition","")
+                        fname = cd.split("filename=")[-1].strip("\\\"' ") if "filename=" in cd else "Bao_cao_ton_kho.xlsx"
+                        fname = fname.replace("\\\\","/").split("/")[-1]
+                        if Path(fname).suffix.lower() not in (".xlsx",".xls"):
+                            return None
+                        target_path = self.download_dir / fname
+                        size = 0
+                        with target_path.open("wb") as f:
+                            for chunk in resp.iter_content(1024*1024):
+                                size += len(chunk)
+                                if size > 25*1024*1024:
+                                    raise NetSuiteDownloadError("Báo cáo tải về vượt quá 25 MB.")
+                                f.write(chunk)
+                        return target_path if size else None
+            finally:
+                session.close()
         except Exception as e:
             logger.warning(f"Tải qua HTTP requests không thành công: {e}")
         return None
@@ -606,7 +622,7 @@ class NetSuiteScraperService:
                 if not fpath.is_file() or fname.startswith("~$") or fname.startswith("."):
                     continue
 
-                if not fname.lower().endswith((".xlsx", ".xls", ".csv")):
+                if not fname.lower().endswith((".xlsx", ".xls")):
                     continue
 
                 try:
@@ -686,21 +702,18 @@ def run_scraper_task(settings: Optional[Dict[str, Any]] = None) -> Tuple[bool, s
             return False, "Chưa cấu hình URL báo cáo tồn kho trong Settings."
 
         try:
-            with NetSuiteScraperService(
-                email=email,
-                password=password,
-                url=url,
-                download_dir=DATA_DIR,
-                headless=True,
-            ) as scraper:
-                if not scraper.login():
-                    return False, "Đăng nhập NetSuite thất bại. Vui lòng kiểm tra lại email/mật khẩu."
-
-                file_path = scraper.download_inventory()
-                if not file_path:
-                    return False, "Không thể tải file báo cáo tồn kho (quá thời gian chờ)."
-
-                return True, f"Tải dữ liệu thành công: {os.path.basename(file_path)}"
+            with tempfile.TemporaryDirectory(prefix="cpc1-netsuite-") as tmp:
+                with NetSuiteScraperService(email=email,password=password,url=url,download_dir=tmp,headless=True) as scraper:
+                    if not scraper.login():
+                        return False, "Đăng nhập NetSuite thất bại. Vui lòng kiểm tra lại email/mật khẩu."
+                    file_path = scraper.download_inventory()
+                    if not file_path:
+                        return False, "Không thể tải file báo cáo tồn kho."
+                    source = Path(file_path).resolve()
+                    if not source.is_relative_to(Path(tmp).resolve()):
+                        return False, "Đường dẫn file tải về không hợp lệ."
+                    path, rows = publish_inventory(source,source.name,replace_original=True)
+                return True, f"Tải dữ liệu thành công: {path.name} ({rows:,} dòng)"
 
         except Exception as e:
             logger.error(f"Lỗi trong quá trình cào dữ liệu: {e}", exc_info=True)

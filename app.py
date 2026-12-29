@@ -8,7 +8,8 @@ from __future__ import annotations
 import asyncio
 import io
 import os
-import secrets
+import tempfile
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Header, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -31,10 +32,14 @@ from core.config import (
     save_settings,
     get_masked_settings,
     get_latest_data_file,
+    iter_data_files,
 )
 from core.constants import ALERT_COLORS, AlertLevel, DEFAULT_THRESHOLDS, InventoryColumns
 from core.logger import setup_logger
-from services.data_service import DataService
+from services.data_service import DataService, get_current_vietnam_date, apply_expiration_status, MAX_FILE_BYTES
+from services.inventory_store import publish_inventory
+from core.exceptions import ConfigError, DataProcessingError, DataFileNotFoundError
+from core import auth
 from services.scheduler_service import get_scheduler_service, get_scheduler_execution_log
 
 logger = setup_logger("App")
@@ -43,18 +48,8 @@ VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 # ─── Concurrency lock cho Scraper (chống mở nhiều Chrome gây OOM RAM) ────────
 _scraper_lock = asyncio.Lock()
 
-# ─── Quản lý session tokens (auth đơn giản) ──────────────────────────────────
-_active_tokens: set[str] = set()
-
-
-def _verify_token(authorization: Optional[str] = Header(None)) -> None:
-    """Kiểm tra token xác thực cho các endpoint bảo mật."""
-    if not authorization:
-        raise HTTPException(status_code=401, detail="Chưa xác thực. Vui lòng mở khóa cài đặt.")
-    token = authorization.replace("Bearer ", "").strip()
-    if token not in _active_tokens:
-        raise HTTPException(status_code=401, detail="Token không hợp lệ hoặc đã hết hạn.")
-
+# Concurrency for consistent snapshots, including concurrent API requests.
+_data_lock = threading.RLock()
 
 # ─── Quản lý dữ liệu runtime + cache thông minh ─────────────────────────────
 _runtime: Dict[str, Any] = {
@@ -70,33 +65,47 @@ _overview_cache: Dict[str, Any] = {"data": None, "mtime": 0.0}
 
 
 def _invalidate_caches() -> None:
-    """Xóa toàn bộ cache khi dữ liệu thay đổi."""
-    _df_cache.update(df=None, settings=None, mtime=0.0, path="")
-    _overview_cache.update(data=None, mtime=0.0)
+    with _data_lock:
+        _df_cache["key"] = None
+        _overview_cache["data"] = None
 
 
 def _refresh_data() -> Optional[Any]:
-    """Nạp / làm mới dữ liệu tồn kho từ file Excel mới nhất."""
-    _invalidate_caches()
-
-    latest_file = get_latest_data_file()
-    if latest_file is None:
-        _runtime["current_file"] = "N/A"
-        _runtime["file_time"] = "N/A"
-        _runtime["last_refresh"] = "N/A"
-        return None
-
-    settings = load_settings()
-    df = DataService.load_data(latest_file, settings.get("thresholds"))
-
-    mtime = latest_file.stat().st_mtime
-    _runtime["current_file"] = latest_file.name
-    _runtime["file_time"] = datetime.fromtimestamp(mtime, tz=VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
-    _runtime["last_refresh"] = datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
-
-    # Lưu cache
-    _df_cache.update(df=df, settings=settings, mtime=mtime, path=str(latest_file))
-    return df
+    """One coherent snapshot; always check source files, thresholds and Vietnam date."""
+    with _data_lock:
+        settings = load_settings()
+        thresholds = settings.get("thresholds", DEFAULT_THRESHOLDS)
+        today = str(get_current_vietnam_date())
+        candidates = []
+        for path in iter_data_files():
+            try:
+                st = path.stat()
+                candidates.append((str(path), st.st_mtime_ns, st.st_size))
+            except OSError:
+                continue
+        key = (tuple(candidates), tuple(sorted(thresholds.items())), today)
+        if _df_cache.get("key") == key:
+            _df_cache["settings"] = settings
+            return _df_cache["df"]
+        warning = ""
+        try:
+            path, df, skipped = DataService.load_latest_valid(thresholds)
+            mtime = path.stat().st_mtime
+            if skipped:
+                warning = f"Đã bỏ qua {skipped} file mới không hợp lệ; đang dùng báo cáo hợp lệ gần nhất."
+            _runtime.update(current_file=path.name, file_time=datetime.fromtimestamp(mtime,tz=VN_TZ).strftime("%d/%m/%Y %H:%M:%S"))
+            _df_cache.update(path=str(path),mtime=mtime)
+        except (DataFileNotFoundError, DataProcessingError, OSError):
+            old = _df_cache.get("df")
+            df = apply_expiration_status(old,today,thresholds) if old is not None else None
+            warning = "Không tìm thấy file mới hợp lệ; đang dùng bản dữ liệu tốt gần nhất." if df is not None else "Không có báo cáo tồn kho hợp lệ."
+            if df is None:
+                _runtime.update(current_file="N/A",file_time="N/A")
+        _runtime["warning"] = warning
+        _runtime["last_refresh"] = datetime.now(VN_TZ).strftime("%d/%m/%Y %H:%M:%S")
+        _df_cache.update(df=df,settings=settings,key=key)
+        _overview_cache["data"] = None
+        return df
 
 
 # ─── FastAPI Lifespan (Scheduler) ────────────────────────────────────────────
@@ -114,7 +123,33 @@ async def lifespan(app: FastAPI):
     logger.info("CPC1 Dashboard đã dừng.")
 
 
-app = FastAPI(title="CPC1 - Cảnh báo Hạn dùng", lifespan=lifespan)
+app = FastAPI(title="CPC1 - Cảnh báo Hạn dùng", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+
+_ADMIN_PATHS = {"/api/data/upload", "/api/data/refresh", "/api/settings", "/api/settings/reset",
+                "/api/scraper/fetch", "/api/scraper/test", "/api/email/test", "/api/scheduler/log"}
+
+@app.middleware("http")
+async def protect_dashboard(request: Request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    role = auth.role_from(request)
+    request.state.role = role
+    if request.method not in ("GET","HEAD","OPTIONS") and not auth.same_origin(request):
+        return JSONResponse({"detail":"Yêu cầu không cùng nguồn."},status_code=403)
+    if path == "/" and not role:
+        return RedirectResponse("/login", status_code=303)
+    if path.startswith("/api/") and path not in ("/api/auth/login","/api/auth/unlock"):
+        if not role:
+            return JSONResponse({"detail":"Vui lòng đăng nhập."}, status_code=401)
+        if path in _ADMIN_PATHS and role != "admin":
+            return JSONResponse({"detail":"Chỉ quản trị viên được thực hiện."},status_code=403)
+    response = await call_next(request)
+    if path == "/" or path == "/login" or path.startswith("/api/"):
+        response.headers["Cache-Control"]="no-store"
+    response.headers["X-Content-Type-Options"]="nosniff"
+    response.headers["X-Frame-Options"]="DENY"
+    response.headers["Referrer-Policy"]="same-origin"
+    return response
+
 
 # Mount static & template files
 STATIC_DIR = BASE_DIR / "static"
@@ -132,6 +167,13 @@ async def root(request: Request):
     if index_template.exists():
         return templates.TemplateResponse(request=request, name="index.html")
     return JSONResponse({"error": "Frontend chưa được build. Không tìm thấy templates/index.html."}, status_code=404)
+
+
+@app.get("/login")
+async def login_page(request: Request):
+    if request.state.role:
+        return RedirectResponse("/",status_code=303)
+    return templates.TemplateResponse(request=request,name="login.html")
 
 
 # ─── Serve static assets từ root path (relative refs trong index.html) ────────
@@ -171,7 +213,7 @@ async def site_manifest():
 async def serve_template_asset(filename: str):
     templates_dir = (BASE_DIR / "templates").resolve()
     file_path = (templates_dir / filename).resolve()
-    if file_path.is_relative_to(templates_dir) and file_path.exists() and file_path.is_file():
+    if file_path.is_relative_to(templates_dir) and file_path.exists() and file_path.is_file() and file_path.suffix.lower() in (".png",".ico",".webmanifest"):
         return FileResponse(str(file_path))
     raise HTTPException(status_code=404, detail="File not found")
 
@@ -179,62 +221,41 @@ async def serve_template_asset(filename: str):
 # ─── Data Management: Refresh & Upload ───────────────────────────────────────
 @app.post("/api/data/refresh")
 async def api_refresh_data():
-    """Làm mới dữ liệu từ file Excel tồn kho mới nhất trong hệ thống."""
+    _invalidate_caches()
     df = await asyncio.to_thread(_refresh_data)
-    if df is None:
-        return JSONResponse({"success": False, "message": "Không tìm thấy file dữ liệu tồn kho nào trong thư mục data/.", "file_info": _runtime})
-    return JSONResponse({"success": True, "message": "Đã làm mới dữ liệu tồn kho thành công!", "file_info": _runtime})
+    with _data_lock:
+        info = dict(_runtime)
+    success = df is not None and not info.get("warning")
+    return {"success": success, "message": info.get("warning") or "Đã làm mới dữ liệu tồn kho thành công!", "file_info": info}
 
 
 @app.post("/api/data/upload")
-async def api_upload_data(
-    file: UploadFile = File(...),
-    last_modified: Optional[int] = Form(None)
-):
-    """Tải lên file Excel tồn kho mới (.xlsx / .xls), lưu trữ an toàn và nạp dữ liệu ngay lập tức."""
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="Vui lòng chọn một file Excel hợp lệ.")
-    
-    ext = Path(file.filename).suffix.lower()
-    if ext not in [".xlsx", ".xls"]:
-        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ file Excel (.xlsx, .xls).")
-    
-    ensure_data_dir()
-    content = await file.read()
-    
-    if len(content) == 0:
-        raise HTTPException(status_code=400, detail="File tải lên rỗng (0 bytes).")
-    if len(content) > 25 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="Dung lượng file vượt quá giới hạn cho phép (25MB).")
-    
-    safe_name = "".join(c for c in file.filename if c.isalnum() or c in ("-", "_", "."))
-    timestamp_str = datetime.now(VN_TZ).strftime("%Y%m%d_%H%M%S")
-    target_path = DATA_DIR / f"Bao_cao_ton_kho_{timestamp_str}_{safe_name}"
-    
+async def api_upload_data(file: UploadFile = File(...), last_modified: Optional[int] = Form(None)):
+    if not file.filename or Path(file.filename).suffix.lower() not in (".xlsx", ".xls"):
+        raise HTTPException(400, "Chỉ hỗ trợ file Excel (.xlsx, .xls).")
+    # No live inventory file is touched before validation succeeds.
     try:
-        with open(target_path, "wb") as f:
-            f.write(content)
-        if last_modified:
-            mtime_sec = last_modified / 1000.0
-            os.utime(target_path, (mtime_sec, mtime_sec))
-    except Exception as e:
-        logger.error(f"Lỗi khi lưu file upload vào {target_path}: {e}")
-        raise HTTPException(status_code=500, detail=f"Lỗi lưu trữ file trên máy chủ: {e}")
-    
-    try:
-        df = await asyncio.to_thread(_refresh_data)
-        if df is None:
-            raise HTTPException(status_code=500, detail="Không thể phân tích dữ liệu từ file vừa tải lên.")
-    except Exception as e:
-        logger.error(f"Lỗi khi phân tích cấu trúc file Excel: {e}")
-        raise HTTPException(status_code=400, detail=f"File Excel không đúng cấu trúc báo cáo tồn kho: {e}")
-        
-    return {
-        "success": True,
-        "message": f"Đã tải lên và nạp thành công {len(df):,} dòng từ file {file.filename}!",
-        "file_info": _runtime,
-        "rows_count": len(df),
-    }
+        with tempfile.TemporaryDirectory(prefix="cpc1-upload-") as tmp:
+            staged = Path(tmp) / ("report" + Path(file.filename).suffix.lower())
+            total = 0
+            with staged.open("wb") as out:
+                while chunk := await file.read(1024 * 1024):
+                    total += len(chunk)
+                    if total > MAX_FILE_BYTES:
+                        raise HTTPException(400, "Dung lượng file vượt quá 25 MB.")
+                    out.write(chunk)
+            if not total:
+                raise HTTPException(400,"File tải lên rỗng (0 bytes).")
+            path, rows = await asyncio.to_thread(publish_inventory, staged, file.filename)
+        await asyncio.to_thread(_refresh_data)
+        return {"success":True,"message":f"Đã tải lên và nạp thành công {rows:,} dòng!", "file_info":dict(_runtime),"rows_count":rows}
+    except DataProcessingError as e:
+        raise HTTPException(400,str(e)) from e
+    except OSError as e:
+        logger.warning("Không thể lưu báo cáo Excel.",exc_info=True)
+        raise HTTPException(500,"Không thể lưu báo cáo.") from e
+    finally:
+        await file.close()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -242,33 +263,28 @@ async def api_upload_data(
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _load_df():
-    """Helper nạp DataFrame từ cache RAM. Chỉ đọc đĩa khi cache trống."""
-    # Trả về cache nếu còn hợp lệ
-    if _df_cache["df"] is not None:
-        latest_file = get_latest_data_file()
-        if latest_file and latest_file.stat().st_mtime == _df_cache["mtime"]:
-            return _df_cache["df"], _df_cache["settings"]
-
-    # Cache miss hoặc file đã thay đổi → reload
-    df = _refresh_data()
-    if df is None:
-        return None, load_settings()
-    return df, _df_cache["settings"]
+    with _data_lock:
+        df = _refresh_data()
+        return df, _df_cache["settings"]
 
 
 def _get_overview_sync() -> dict:
     """Hàm đồng bộ xử lý dữ liệu tổng quan (có cache RAM)."""
-    # Trả về cache nếu dữ liệu chưa thay đổi
-    if _overview_cache["data"] is not None and _df_cache["mtime"] == _overview_cache["mtime"]:
+    with _data_lock:
+        return _build_overview_locked()
+
+
+def _build_overview_locked():
+    df, settings = _load_df()
+    if _overview_cache["data"] is not None:
         # Cập nhật next_sync (luôn thay đổi theo thời gian thực)
         cached = _overview_cache["data"]
         scheduler = get_scheduler_service()
         cached["file_info"]["next_sync"] = scheduler.get_next_run_time("data_fetch")
         return cached
 
-    df, settings = _load_df()
     if df is None:
-        return {"has_data": False, "file_info": _runtime}
+        return {"has_data": False, "file_info": dict(_runtime)}
 
     thresholds = settings.get("thresholds", DEFAULT_THRESHOLDS)
     summary = DataService.get_summary(df)
@@ -291,7 +307,7 @@ def _get_overview_sync() -> dict:
     top10 = summary.get("top_10_soonest", None)
     top10_data = []
     if top10 is not None and not top10.empty:
-        for _, row in top10.iterrows():
+        for _, row in top10[top10[InventoryColumns.DAYS_REMAINING].notna()].iterrows():
             alert_k = str(row.get(InventoryColumns.ALERT_LEVEL, "green"))
             alert_cfg = ALERT_COLORS.get(alert_k, ALERT_COLORS["green"])
             top10_data.append({
@@ -330,6 +346,7 @@ def _get_overview_sync() -> dict:
             "file_time": _runtime["file_time"],
             "last_refresh": _runtime["last_refresh"],
             "next_sync": next_sync,
+            "warning": _runtime.get("warning",""),
         },
     }
 
@@ -368,7 +385,7 @@ def _df_to_records(df: Optional[pd.DataFrame]) -> list:
 
     # Pre-build alert lookup dicts (tránh gọi lambda từng dòng)
     _label_map = {k: v.get("label", k) for k, v in ALERT_COLORS.items()}
-    _label_map["no_date"] = "no_date"
+    _label_map["no_date"] = ALERT_COLORS["no_date"]["label"]
     _bg_map = {k: v.get("bg", "#94a3b8") for k, v in ALERT_COLORS.items()}
     _bg_map["no_date"] = "#94a3b8"
     _text_map = {k: v.get("text", "#ffffff") for k, v in ALERT_COLORS.items()}
@@ -399,7 +416,7 @@ def _get_short_expiry_sync(search: str = "") -> dict:
     yellow_limit = thresholds.get("yellow_months", 12)
 
     if InventoryColumns.MONTHS_REMAINING in df.columns:
-        short_df = df[df[InventoryColumns.MONTHS_REMAINING] <= yellow_limit].sort_values(
+        short_df = df[df[InventoryColumns.DAYS_REMAINING] / 30.44 <= yellow_limit].sort_values(
             InventoryColumns.DAYS_REMAINING, ascending=True
         ).copy()
     else:
@@ -516,7 +533,7 @@ def _generate_export_sync(type: str, bc: str, loc: str, status: str, alert: str,
     if type == "short":
         yellow_limit = thresholds.get("yellow_months", 12)
         if InventoryColumns.MONTHS_REMAINING in df.columns:
-            export_df = df[df[InventoryColumns.MONTHS_REMAINING] <= yellow_limit].sort_values(
+            export_df = df[df[InventoryColumns.DAYS_REMAINING] / 30.44 <= yellow_limit].sort_values(
                 InventoryColumns.DAYS_REMAINING, ascending=True
             ).copy()
         else:
@@ -566,57 +583,68 @@ class UnlockRequest(BaseModel):
     password: str
 
 
+def _login_response(req: UnlockRequest, request: Request, admin_only=False):
+    role, token, limited = auth.authenticate(request,req.password,admin_only=admin_only)
+    if limited:
+        return JSONResponse({"success":False,"message":"Thử quá nhiều lần. Vui lòng chờ 5 phút."},status_code=429,headers={"Retry-After":"300"})
+    if not token:
+        return JSONResponse({"success":False,"message":"Mật khẩu không chính xác hoặc chưa được cấu hình."},status_code=401)
+    response = JSONResponse({"success":True,"role":role,"token":token})
+    auth.set_cookie(response,request,token)
+    return response
+
+
+@app.post("/api/auth/login")
+async def api_login(req: UnlockRequest, request: Request):
+    return _login_response(req,request)
+
+
 @app.post("/api/auth/unlock")
-async def api_auth_unlock(req: UnlockRequest):
-    """Xác thực mật khẩu admin bằng constant-time so khớp và trả về session token."""
-    settings = load_settings()
-    admin_pw = settings.get("admin_password", "admin")
+async def api_auth_unlock(req: UnlockRequest, request: Request):
+    return _login_response(req,request,admin_only=True)
 
-    if secrets.compare_digest(req.password.strip(), admin_pw):
-        token = secrets.token_urlsafe(32)
-        _active_tokens.add(token)
-        return {"success": True, "token": token}
 
-    return {"success": False, "message": "Mật khẩu không chính xác!"}
+@app.get("/api/auth/status")
+async def api_auth_status(request: Request):
+    return {"role":request.state.role}
 
 
 @app.post("/api/auth/lock")
-async def api_auth_lock(authorization: Optional[str] = Header(None)):
-    """Hủy session token (khóa lại cài đặt)."""
-    if authorization:
-        token = authorization.replace("Bearer ", "").strip()
-        _active_tokens.discard(token)
-    return {"success": True}
+async def api_auth_lock(request: Request):
+    auth.revoke(request)
+    response = JSONResponse({"success":True})
+    response.delete_cookie(auth.COOKIE_NAME,path="/")
+    return response
 
 
 @app.get("/api/settings")
-async def api_get_settings(authorization: Optional[str] = Header(None)):
+async def api_get_settings():
     """Lấy cấu hình hiện tại đã che giấu mật khẩu (yêu cầu xác thực)."""
-    _verify_token(authorization)
     settings = get_masked_settings()
     return {"success": True, "settings": settings}
 
 
 @app.post("/api/settings")
-async def api_save_settings(request: Request, authorization: Optional[str] = Header(None)):
+async def api_save_settings(request: Request):
     """Lưu cấu hình mới, bảo toàn secrets khi bị mask (yêu cầu xác thực)."""
-    _verify_token(authorization)
     body = await request.json()
-    await asyncio.to_thread(save_settings, body)
+    try:
+        await asyncio.to_thread(save_settings, body)
+    except ConfigError as e:
+        raise HTTPException(400,str(e)) from e
 
     # Cập nhật scheduler với cấu hình mới
-    get_scheduler_service().update_schedules(body)
+    get_scheduler_service().update_schedules(load_settings())
     await asyncio.to_thread(_refresh_data)
 
     return {"success": True, "message": "Đã lưu cài đặt thành công!"}
 
 
 @app.post("/api/settings/reset")
-async def api_reset_settings(authorization: Optional[str] = Header(None)):
+async def api_reset_settings():
     """Khôi phục cài đặt mặc định (yêu cầu xác thực)."""
-    _verify_token(authorization)
     await asyncio.to_thread(save_settings, DEFAULT_SETTINGS)
-    get_scheduler_service().update_schedules(DEFAULT_SETTINGS)
+    get_scheduler_service().update_schedules(load_settings())
     await asyncio.to_thread(_refresh_data)
     return {"success": True, "message": "Đã khôi phục cài đặt mặc định!"}
 
@@ -628,9 +656,8 @@ MASKED_SECRET = "******"
 
 
 @app.post("/api/scraper/fetch")
-async def api_scraper_fetch(request: Request, authorization: Optional[str] = Header(None)):
+async def api_scraper_fetch(request: Request):
     """Tải dữ liệu từ NetSuite (yêu cầu xác thực, có Mutex Lock chống mở nhiều Chrome gây OOM)."""
-    _verify_token(authorization)
     if _scraper_lock.locked():
         return JSONResponse(
             status_code=409,
@@ -655,9 +682,8 @@ async def api_scraper_fetch(request: Request, authorization: Optional[str] = Hea
 
 
 @app.post("/api/scraper/test")
-async def api_scraper_test(request: Request, authorization: Optional[str] = Header(None)):
+async def api_scraper_test(request: Request):
     """Test đăng nhập NetSuite (yêu cầu xác thực, kiểm soát Concurrency Lock)."""
-    _verify_token(authorization)
     if _scraper_lock.locked():
         return JSONResponse(
             status_code=409,
@@ -665,7 +691,7 @@ async def api_scraper_test(request: Request, authorization: Optional[str] = Head
         )
 
     async with _scraper_lock:
-        from services.scraper_service import NetSuiteScraperService
+        from services.scraper_service import NetSuiteScraperService, _scraper_execution_lock
         body = await request.json()
 
         # Resolve mật khẩu masked
@@ -677,17 +703,22 @@ async def api_scraper_test(request: Request, authorization: Optional[str] = Head
             pwd = real_settings.get("netsuite", {}).get("password", "")
 
         def _do_test_login(email: str, pwd: str, url: str) -> dict:
+            if not _scraper_execution_lock.acquire(blocking=False):
+                return {"success":False,"message":"Tác vụ NetSuite đang chạy."}
             try:
-                with NetSuiteScraperService(
+                with tempfile.TemporaryDirectory(prefix="cpc1-login-") as tmp, NetSuiteScraperService(
                     email=email,
                     password=pwd,
                     url=url,
+                    download_dir=tmp,
                 ) as scraper:
                     if scraper.login():
                         return {"success": True, "message": "Đăng nhập NetSuite thành công!"}
                     return {"success": False, "message": "Đăng nhập thất bại. Kiểm tra lại email/mật khẩu."}
             except Exception as e:
-                return {"success": False, "message": f"Lỗi: {str(e)}"}
+                return {"success": False, "message": "Không thể kiểm tra đăng nhập NetSuite."}
+            finally:
+                _scraper_execution_lock.release()
 
         return await asyncio.to_thread(
             _do_test_login,
@@ -698,11 +729,15 @@ async def api_scraper_test(request: Request, authorization: Optional[str] = Head
 
 
 @app.post("/api/email/test")
-async def api_email_test(request: Request, authorization: Optional[str] = Header(None)):
+async def api_email_test(request: Request):
     """Gửi email test (yêu cầu xác thực, chạy luồng riêng tránh treo event loop)."""
-    _verify_token(authorization)
     from services.email_service import send_alert_notification
     body = await request.json()
+    saved = load_settings().get("email",{}).get("gmail_api",{})
+    gmail = body.get("email",{}).get("gmail_api",{})
+    for key in ("client_secret","refresh_token"):
+        if gmail.get(key) == MASKED_SECRET:
+            gmail[key] = saved.get(key,"")
     success, message = await asyncio.to_thread(send_alert_notification, body)
     return {"success": success, "message": message}
 
