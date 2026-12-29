@@ -1,0 +1,59 @@
+<!-- ================================================================= -->
+<!-- TAB 1: TỔNG QUAN HẠN DÙNG & PHÂN BỔ DƯỢC PHẨM                     -->
+<!-- ================================================================= -->
+<div id="tab-overview" class="tab-content active">
+    <!-- 5 KPI Summary Cards (Chỉ hiện trong Tab Tổng quan) -->
+    <div id="kpi-container" class="kpi-grid mb-6"></div>
+
+    <!-- Charts Row 1: Pie Chart (4/12) + Top 10 Soonest Expiry Table (8/12) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 mb-6">
+        <!-- Pie Chart -->
+        <div class="lg:col-span-4 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+                <h3 class="font-bold text-sm sm:text-base text-slate-800 mb-3 flex items-center gap-2">
+                    <span class="text-teal-600">🥧</span> Phân bổ theo mức cảnh báo
+                </h3>
+                <div id="chart-pie" class="w-full" style="min-height: 380px; height: 420px;"></div>
+            </div>
+            <p class="text-[11px] text-slate-400 text-center mt-2 italic">Tỷ lệ lô hàng theo từng mức nguy cơ</p>
+        </div>
+
+        <!-- Top 10 Soonest Table -->
+        <div class="lg:col-span-8 bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+            <div>
+                <div class="flex flex-wrap justify-between items-center mb-3 gap-2">
+                    <h3 class="font-bold text-sm sm:text-base text-slate-800 flex items-center gap-2">
+                        <span class="text-amber-500">🏆</span> Top 10 thuốc sắp hết hạn
+                    </h3>
+                    <span class="text-xs font-semibold px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-full">
+                        Ưu tiên giải phóng
+                    </span>
+                </div>
+
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left" id="table-top10">
+                        <thead class="sticky top-0 bg-teal-50/90 backdrop-blur z-10">
+                            <tr>
+                                <th class="text-center" style="width: 45px;">Hạng</th>
+                                <th class="text-left">Tên thuốc</th>
+                                <th class="text-center" style="width: 100px;">Hạn dùng</th>
+                                <th class="text-right" style="width: 95px;">Hạn (tháng)</th>
+                                <th class="text-right" style="width: 90px;">Tồn kho</th>
+                            </tr>
+                        </thead>
+                        <tbody id="top10-body">
+                            <tr>
+                                <td colspan="5" class="text-center text-slate-400 p-6">
+                                    <div class="inline-flex items-center gap-2">
+                                        <span class="animate-spin text-teal-600">⏳</span> Đang nạp dữ liệu phân tích...
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <p class="text-[11px] text-slate-400 text-right mt-2 italic">Cập nhật theo dữ liệu tồn kho mới nhất</p>
+        </div>
+    </div>
+</div>

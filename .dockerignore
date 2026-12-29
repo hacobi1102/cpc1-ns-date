@@ -1,0 +1,16 @@
+__pycache__
+*.py[cod]
+.pytest_cache
+.env
+.git
+.gitignore
+tests
+*.bat
+data/*.crdownload
+data/*.tmp
+downloads.htm
+settings.json
+data/settings.json
+data/.ns_session.*
+.ns_session.*
+client_secret.json

@@ -1,0 +1,89 @@
+<!-- ================================================================= -->
+<!-- TAB 3: CHI TIẾT TỒN KHO & BỘ LỌC ĐA TIÊU CHÍ                      -->
+<!-- ================================================================= -->
+<div id="tab-details" class="tab-content">
+    <div class="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-sm mb-6">
+        <!-- Title & Mobile Filter Toggle -->
+        <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+            <div>
+                <h2 id="details-count-title" class="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+                    <span class="text-teal-600">📋</span> Danh sách tồn kho toàn diện
+                </h2>
+                <p class="text-xs text-slate-500 mt-0.5">Tra cứu chi tiết thông tin tất cả các lô hàng</p>
+            </div>
+            <button id="btn-toggle-filters" onclick="app.toggleMobileFilters()" 
+                    class="md:hidden bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3 py-1.5 rounded-lg text-xs flex items-center gap-1.5 border border-slate-300 transition shadow-sm">
+                <span>🔍</span> <span>Bộ lọc</span> <span id="toggle-filter-arrow">▼</span>
+            </button>
+        </div>
+
+        <!-- Khung Bộ lọc đa tiêu chí -->
+        <div id="panel-details-filters" class="hidden md:block mb-4 p-3.5 sm:p-4 bg-slate-50/80 rounded-xl border border-slate-200">
+            <div class="flex justify-between items-center mb-3">
+                <h3 class="font-bold text-xs text-slate-600 uppercase tracking-wider flex items-center gap-1.5">
+                    <span>🔍</span> Bộ lọc nâng cao
+                </h3>
+                <button onclick="app.clearFilters()" class="text-xs text-teal-600 hover:underline font-semibold">
+                    Đặt lại bộ lọc
+                </button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Trung tâm kinh doanh</label>
+                    <select id="filter-bc" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white focus:border-teal-500 outline-none" onchange="app.debouncedLoadDetails()">
+                        <option value="">Tất cả TTKD</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Kho hàng</label>
+                    <select id="filter-loc" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white focus:border-teal-500 outline-none" onchange="app.debouncedLoadDetails()">
+                        <option value="">Tất cả kho</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Trạng thái xuất</label>
+                    <select id="filter-status" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white focus:border-teal-500 outline-none" onchange="app.debouncedLoadDetails()">
+                        <option value="">Tất cả trạng thái</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">Mức cảnh báo hạn</label>
+                    <select id="filter-alert" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white focus:border-teal-500 outline-none" onchange="app.debouncedLoadDetails()">
+                        <option value="">Tất cả mức hạn</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="w-full">
+            <table id="table-details" class="display w-full">
+                <thead>
+                    <tr>
+                        <th style="width: 85px;">Cảnh báo</th>
+                        <th class="min-w-[220px]">Tên thuốc</th>
+                        <th style="width: 70px;">Mã SP</th>
+                        <th style="width: 90px;">Hạn dùng</th>
+                        <th style="width: 80px;">Hạn (ngày)</th>
+                        <th style="width: 80px;">Hạn (tháng)</th>
+                        <th style="width: 80px;">Tồn kho</th>
+                        <th style="width: 80px;">Khả dụng</th>
+                        <th style="width: 90px;">Trạng thái</th>
+                        <th class="min-w-[130px]">Kho</th>
+                        <th class="min-w-[110px]">TTKD</th>
+                        <th style="width: 95px;">Số lô</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <!-- Nút Xuất Excel ở chân bảng -->
+        <div class="flex justify-end mt-4 pt-3 border-t border-slate-100">
+            <button onclick="app.exportExcel('all')" id="btn-export-details" 
+                    class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-semibold px-4 py-2.5 rounded-xl transition shadow-sm flex items-center gap-2 text-sm disabled:opacity-50">
+                <span id="export-details-icon">📥</span> <span id="export-details-text">Xuất Excel kết quả lọc</span>
+            </button>
+        </div>
+    </div>
+</div>

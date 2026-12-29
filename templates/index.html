@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block content %}
+    <!-- Navbar / Header với Logo và Hành động nhanh -->
+    {% include "components/navbar.html" %}
+
+    <!-- Thẻ KPI và Thanh chuyển Tab -->
+    {% include "components/kpi_cards.html" %}
+
+    <!-- Tab 1: Tổng quan -->
+    {% include "components/tab_overview.html" %}
+
+    <!-- Tab 2: Hạn ngắn -->
+    {% include "components/tab_short_expiry.html" %}
+
+    <!-- Tab 3: Chi tiết tồn kho -->
+    {% include "components/tab_details.html" %}
+
+    <!-- Tab 4: Cài đặt & Bảo mật -->
+    {% include "components/tab_settings.html" %}
+{% endblock %}

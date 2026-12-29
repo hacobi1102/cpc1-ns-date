@@ -1,0 +1,44 @@
+{
+  "netsuite": {
+    "email": "",
+    "password": "",
+    "url": "https://9363397.app.netsuite.com/app/common/custom/custrecordentry.nl?staticunlayered=T&cf=307&rectype=1259&whence=&whence="
+  },
+  "thresholds": {
+    "red_months": 3,
+    "orange_months": 6,
+    "yellow_months": 12
+  },
+  "email": {
+    "mode": "google_sheets_webhook",
+    "sender_email": "autocpc1@gmail.com",
+    "google_sheets_webhook_url": "",
+    "dashboard_url": "https://han.kdcpc1.com",
+    "gmail_api": {
+      "client_id": "",
+      "client_secret": "",
+      "refresh_token": ""
+    },
+    "recipients": [],
+    "subject_template": "[CPC1] Cảnh báo hạn dùng thuốc - {date}"
+  },
+  "schedule": {
+    "data_fetch": {
+      "enabled": true,
+      "frequency": "daily",
+      "time": "05:00",
+      "times": [
+        "05:00",
+        "13:00",
+        "19:00"
+      ],
+      "day_of_week": "monday"
+    },
+    "email_send": {
+      "enabled": true,
+      "frequency": "weekly",
+      "time": "09:00",
+      "day_of_week": "monday"
+    }
+  }
+}

@@ -1,0 +1,52 @@
+<!-- ================================================================= -->
+<!-- TAB 2: DANH SÁCH THUỐC HẠN DÙNG NGẮN                              -->
+<!-- ================================================================= -->
+<div id="tab-short-expiry" class="tab-content">
+    <div class="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-200 shadow-sm mb-6">
+        <!-- Header & Stats Tags -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+            <div>
+                <h2 id="short-exp-title" class="text-lg sm:text-xl font-bold text-slate-800 flex items-center gap-2">
+                    <span class="text-amber-500">⏰</span> Thuốc hạn ≤ 12 tháng
+                </h2>
+                <p id="short-exp-count" class="text-xs text-slate-500 mt-0.5">Sắp xếp theo thứ tự hạn dùng gần nhất</p>
+            </div>
+
+            <!-- Tags Count (Tối ưu không bị vỡ dòng trên mobile) -->
+            <div id="short-stats-tags" class="flex flex-nowrap overflow-x-auto sm:flex-wrap gap-1.5 py-0.5 items-center no-scrollbar">
+                <!-- Nạp động từ app.js -->
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="w-full">
+            <table id="table-short" class="display w-full">
+                <thead>
+                    <tr>
+                        <th style="width: 85px;">Cảnh báo</th>
+                        <th class="min-w-[220px]">Tên thuốc</th>
+                        <th style="width: 70px;">Mã SP</th>
+                        <th style="width: 90px;">Hạn dùng</th>
+                        <th style="width: 80px;">Hạn (ngày)</th>
+                        <th style="width: 80px;">Hạn (tháng)</th>
+                        <th style="width: 80px;">Tồn kho</th>
+                        <th style="width: 80px;">Khả dụng</th>
+                        <th style="width: 90px;">Trạng thái</th>
+                        <th class="min-w-[130px]">Kho</th>
+                        <th class="min-w-[110px]">TTKD</th>
+                        <th style="width: 95px;">Số lô</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+
+        <!-- Nút Xuất Excel ở chân bảng -->
+        <div class="flex justify-end mt-4 pt-3 border-t border-slate-100">
+            <button onclick="app.exportExcel('short')" id="btn-export-short" 
+                    class="bg-teal-600 hover:bg-teal-700 active:scale-95 text-white font-semibold px-4 py-2.5 rounded-xl transition shadow-sm flex items-center gap-2 text-sm disabled:opacity-50">
+                <span id="export-short-icon">📥</span> <span id="export-short-text">Xuất Excel hạn dùng ngắn</span>
+            </button>
+        </div>
+    </div>
+</div>

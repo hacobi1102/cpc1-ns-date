@@ -1,0 +1,420 @@
+<!-- TAB 4: CÀI ĐẶT & BẢO MẬT -->
+<div id="tab-settings" class="tab-content">
+    <!-- Khung khóa mật khẩu khi chưa mở -->
+    <div id="settings-locked" class="max-w-md mx-auto bg-white p-8 rounded-2xl border border-slate-200 shadow-md text-center my-8 transition-all">
+        <div class="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4 text-3xl shadow-inner">
+            🔐
+        </div>
+        <h3 class="text-xl font-bold text-slate-800 mb-1.5">Bảo mật Cài đặt</h3>
+        <p class="text-slate-500 text-sm mb-6 leading-relaxed">
+            Vui lòng nhập mật khẩu quản trị để xem và cấu hình thông tin hệ thống.
+        </p>
+        <div class="relative mb-4">
+            <input type="password" id="admin-pwd" 
+                   class="w-full border border-slate-300 rounded-xl py-3 px-4 text-center text-lg font-medium text-slate-800 placeholder-slate-400 focus:border-[#3db6b8] focus:ring-2 focus:ring-[#3db6b8]/20 outline-none transition" 
+                   placeholder="Nhập mật khẩu..." 
+                   onkeydown="if(event.key==='Enter') app.unlockSettings()">
+        </div>
+        <button onclick="app.unlockSettings()" id="btn-unlock" 
+                class="w-full bg-[#3db6b8] hover:bg-[#2b9fa1] text-white font-bold py-3 px-4 rounded-xl transition-all duration-150 shadow-sm hover:shadow active:scale-[0.99] flex items-center justify-center gap-2">
+            <span>🔓</span> Mở khóa cài đặt
+        </button>
+        <p id="auth-error" class="text-rose-500 text-sm mt-3.5 hidden font-medium flex items-center justify-center gap-1">
+            <span>❌</span> Mật khẩu không chính xác!
+        </p>
+        <div class="mt-6 pt-4 border-t border-slate-100 text-xs text-slate-400">
+            💡 Mật khẩu mặc định: <code class="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded font-mono font-semibold">admin</code>
+        </div>
+    </div>
+
+    <!-- Form cấu hình đầy đủ khi đã mở khóa -->
+    <div id="settings-unlocked" class="hidden w-full space-y-6">
+        <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-3 pb-4 border-b border-slate-200">
+            <div>
+                <h2 class="text-2xl font-bold text-slate-800 flex items-center gap-2.5">
+                    <span class="p-1.5 bg-[#eef9f9] text-[#3db6b8] rounded-lg">⚙️</span> Cài đặt hệ thống
+                </h2>
+                <p class="text-xs text-slate-500 mt-1">Cấu hình kết nối NetSuite, thông số cảnh báo, email tự động và lập lịch tác vụ.</p>
+            </div>
+            <button onclick="app.lockSettings()" 
+                    class="self-start sm:self-auto bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 border border-slate-200 shadow-sm">
+                <span>🔒</span> Khóa lại
+            </button>
+        </div>
+
+        <form id="settings-form" onsubmit="event.preventDefault(); app.saveSettings();" class="space-y-6">
+            <!-- 1. Đăng nhập NetSuite -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-2 mb-4 pb-3 border-b border-slate-100">
+                    <h3 class="text-base font-bold text-slate-800 flex items-center gap-2">
+                        <span class="text-slate-500">🔐</span> 1. Đăng nhập & Thu thập NetSuite
+                    </h3>
+                    <button type="button" onclick="app.openUploadModal()" 
+                            class="self-start sm:self-auto bg-teal-50 hover:bg-teal-100 text-teal-800 text-xs sm:text-sm font-semibold px-3.5 py-1.5 rounded-xl transition flex items-center gap-1.5 border border-teal-200 shadow-sm">
+                        <span>📤</span> <span>Tải Excel lên</span>
+                    </button>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Email đăng nhập</label>
+                        <input type="email" id="ns-email" 
+                               class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] focus:ring-1 focus:ring-[#3db6b8] outline-none transition" required>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Mật khẩu</label>
+                        <input type="password" id="ns-pwd" 
+                               class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] focus:ring-1 focus:ring-[#3db6b8] outline-none transition" required>
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">URL trang tồn kho NetSuite</label>
+                        <input type="url" id="ns-url" 
+                               class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] focus:ring-1 focus:ring-[#3db6b8] outline-none transition font-mono" required>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 pt-2">
+                    <button type="button" onclick="app.fetchData()" id="btn-fetch-now" 
+                            class="bg-[#3db6b8] hover:bg-[#2b9fa1] text-white px-4 py-2.5 rounded-xl text-sm font-semibold transition shadow-sm flex items-center gap-2">
+                        <span>🔄</span> Tải dữ liệu ngay
+                    </button>
+                    <button type="button" onclick="app.testLogin()" id="btn-test-login" 
+                            class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition flex items-center gap-2 border border-slate-200">
+                        <span>🧪</span> Test đăng nhập
+                    </button>
+                    <span id="scraper-status" class="text-xs font-medium text-slate-600 ml-1"></span>
+                </div>
+            </div>
+
+            <!-- 2. Ngưỡng cảnh báo hạn dùng -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <h3 class="text-base font-bold text-slate-800 mb-2 pb-3 border-b border-slate-100 flex items-center gap-2">
+                    <span class="text-slate-500">🎯</span> 2. Ngưỡng cảnh báo hạn dùng (tháng)
+                </h3>
+                <p class="text-xs text-slate-500 mb-4">Điều chỉnh số tháng cho mỗi mức. Thuốc trong khoảng ngưỡng sẽ được phân loại tương ứng trong bảng và biểu đồ.</p>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="bg-rose-50/70 p-4 rounded-xl border border-rose-200">
+                        <label class="block text-xs font-bold text-rose-700 mb-1.5 flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Nguy hiểm (≤ tháng)
+                        </label>
+                        <input type="number" id="th-red" min="1" max="36" 
+                               class="w-full border border-rose-300 rounded-lg p-2.5 text-sm bg-white font-bold text-rose-800 focus:ring-1 focus:ring-rose-400 outline-none" required>
+                    </div>
+                    <div class="bg-amber-50/70 p-4 rounded-xl border border-amber-200">
+                        <label class="block text-xs font-bold text-amber-700 mb-1.5 flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span> Cảnh báo (≤ tháng)
+                        </label>
+                        <input type="number" id="th-orange" min="1" max="48" 
+                               class="w-full border border-amber-300 rounded-lg p-2.5 text-sm bg-white font-bold text-amber-800 focus:ring-1 focus:ring-amber-400 outline-none" required>
+                    </div>
+                    <div class="bg-yellow-50/70 p-4 rounded-xl border border-yellow-200">
+                        <label class="block text-xs font-bold text-yellow-800 mb-1.5 flex items-center gap-1.5">
+                            <span class="w-2.5 h-2.5 rounded-full bg-yellow-500"></span> Lưu ý (≤ tháng)
+                        </label>
+                        <input type="number" id="th-yellow" min="1" max="60" 
+                               class="w-full border border-yellow-300 rounded-lg p-2.5 text-sm bg-white font-bold text-yellow-900 focus:ring-1 focus:ring-yellow-400 outline-none" required>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Cài đặt Email thông báo -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <h3 class="text-base font-bold text-slate-800 mb-4 pb-3 border-b border-slate-100 flex items-center gap-2">
+                    <span class="text-slate-500">📧</span> 3. Cài đặt Email cảnh báo
+                </h3>
+                
+                <div class="mb-4">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">Phương thức gửi Email</label>
+                    <select id="email-mode" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm bg-white focus:border-[#3db6b8] outline-none" onchange="app.toggleEmailMode()">
+                        <option value="google_sheets_webhook">⚡ Google Sheets Webhook (Khuyên dùng - 100% không bị chặn port)</option>
+                        <option value="gmail_api">🚀 Google Gmail API (OAuth 2.0 - Client ID & Refresh Token)</option>
+                    </select>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">Tài khoản Gmail gửi</label>
+                    <input type="email" id="email-sender" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] outline-none" value="autocpc1@gmail.com">
+                </div>
+
+                <!-- Mode: Webhook -->
+                <div id="panel-webhook" class="mb-4 p-4 bg-emerald-50/70 rounded-xl border border-emerald-200">
+                    <label class="block text-xs font-bold text-emerald-800 mb-1.5">Google Sheets Webhook URL</label>
+                    <input type="url" id="email-webhook-url" 
+                           class="w-full border border-emerald-300 rounded-lg p-2.5 text-sm bg-white mb-2 focus:border-emerald-500 outline-none font-mono" 
+                           placeholder="https://script.google.com/macros/s/AKfycb.../exec">
+                    <p class="text-xs text-emerald-700 mb-3">🌟 Ưu điểm: Gửi email chính chủ qua cổng HTTPS 443 và tự động ghi nhật ký vào Google Sheets.</p>
+
+                    <!-- Hướng dẫn cấu hình Google Apps Script -->
+                    <details class="bg-white rounded-xl border border-emerald-300 overflow-hidden text-xs shadow-sm">
+                        <summary class="font-bold text-emerald-900 bg-emerald-100/70 p-3 cursor-pointer hover:bg-emerald-200/70 transition flex items-center justify-between select-none">
+                            <span class="flex items-center gap-1.5">
+                                <span>📖</span> <span>Hướng dẫn cấu hình Google Apps Script (gửi qua Gmail Webhook)</span>
+                            </span>
+                            <span class="text-emerald-700 text-[11px] font-medium">Xem hướng dẫn ▼</span>
+                        </summary>
+                        <div class="p-4 space-y-3 text-slate-700">
+                            <ol class="list-decimal list-inside space-y-1.5 leading-relaxed">
+                                <li>Đăng nhập <b>tài khoản Gmail gửi cảnh báo</b> và tạo một file <b>Google Sheets</b> mới.</li>
+                                <li>Đặt tiêu đề hàng 1: <code>Thời gian</code> | <code>Người nhận</code> | <code>Tiêu đề</code> | <code>Trạng thái</code>.</li>
+                                <li>Vào menu: <b>Tiện ích mở rộng (Extensions) ➡️ Apps Script</b>.</li>
+                                <li>Xóa toàn bộ mã nguồn cũ trong trình soạn thảo, dán toàn bộ đoạn mã bên dưới vào.</li>
+                                <li>Bấm nút <b>Triển khai (Deploy) ➡️ Tùy chọn triển khai mới (New deployment)</b>:
+                                    <ul class="list-disc list-inside ml-4 mt-1 space-y-0.5 text-slate-600">
+                                        <li>Loại (Type): <b>Ứng dụng web (Web app)</b></li>
+                                        <li>Mô tả (Description): <b>CPC1 Alert Email Webhook</b></li>
+                                        <li>Thực thi dưới dạng (Execute as): <b>Tôi (Email của bạn)</b></li>
+                                        <li>Quyền truy cập (Who has access): <b>Bất kỳ ai (Anyone)</b></li>
+                                    </ul>
+                                </li>
+                                <li>Bấm <b>Triển khai</b> ➡️ Chọn <b>Ủy quyền truy cập</b> (chọn tài khoản Gmail vừa tạo ➡️ Nâng cao ➡️ Tiếp tục/Cho phép).</li>
+                                <li>Sao chép đường link <b>URL ứng dụng web</b> (đuôi <code>/exec</code>) và dán vào ô trên.</li>
+                            </ol>
+
+                            <div class="mt-3 pt-3 border-t border-slate-200">
+                                <div class="flex justify-between items-center mb-2">
+                                    <span class="font-bold text-slate-700 flex items-center gap-1">
+                                        <span>📄</span> Mã nguồn Google Apps Script:
+                                    </span>
+                                    <button type="button" onclick="app.copyGasCode()" 
+                                            class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-2.5 py-1 rounded-lg text-xs transition flex items-center gap-1 shadow-sm">
+                                        <span>📋</span> <span id="btn-copy-gas-text">Sao chép mã</span>
+                                    </button>
+                                </div>
+                                <pre id="gas-code-block" class="bg-slate-900 text-emerald-300 p-3 rounded-lg text-[11px] overflow-x-auto max-h-60 leading-normal font-mono select-all">function doPost(e) {
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "error",
+        message: "Không nhận được dữ liệu gửi lên (postData is empty)"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var data = JSON.parse(e.postData.contents);
+    var recipients = data.recipients || [];
+    var subject = data.subject || "[CPC1] Cảnh báo hạn dùng thuốc";
+    var htmlBody = data.html_body || "<p>Nội dung cảnh báo hạn dùng thuốc.</p>";
+
+    if (recipients.length === 0) {
+      return ContentService.createTextOutput(JSON.stringify({
+        status: "error",
+        message: "Danh sách người nhận (recipients) trống"
+      })).setMimeType(ContentService.MimeType.JSON);
+    }
+
+    GmailApp.sendEmail(
+      recipients.join(","),
+      subject,
+      "Vui lòng xem nội dung email định dạng HTML trên ứng dụng hỗ trợ.",
+      {
+        name: "CPC1 Cảnh Báo Hạn Dùng",
+        htmlBody: htmlBody
+      }
+    );
+
+    try {
+      var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+      var nowStr = Utilities.formatDate(new Date(), "Asia/Ho_Chi_Minh", "dd/MM/yyyy HH:mm:ss");
+      sheet.appendRow([nowStr, recipients.join(", "), subject, "✅ Thành công"]);
+    } catch (logErr) {
+      Logger.log("Lỗi ghi log Sheet: " + logErr.toString());
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "success",
+      message: "Đã gửi email và ghi log Google Sheet thành công"
+    })).setMimeType(ContentService.MimeType.JSON);
+
+  } catch (error) {
+    return ContentService.createTextOutput(JSON.stringify({
+      status: "error",
+      message: error.toString()
+    })).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  return ContentService.createTextOutput("CPC1 Email Webhook Service is Active & Ready!");
+}</pre>
+                            </div>
+                        </div>
+                    </details>
+                </div>
+
+                <!-- Mode: Gmail API -->
+                <div id="panel-gmail-api" class="hidden mb-4 p-4 bg-sky-50/70 rounded-xl border border-sky-200 space-y-3">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-sky-900 mb-1">Google Client ID</label>
+                            <input type="password" id="email-client-id" class="w-full border border-sky-300 rounded-lg p-2 text-sm bg-white focus:border-sky-500 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-sky-900 mb-1">Google Client Secret</label>
+                            <input type="password" id="email-client-secret" class="w-full border border-sky-300 rounded-lg p-2 text-sm bg-white focus:border-sky-500 outline-none">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-sky-900 mb-1">Google Refresh Token</label>
+                        <input type="password" id="email-refresh-token" class="w-full border border-sky-300 rounded-lg p-2 text-sm bg-white focus:border-sky-500 outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Tiêu đề email</label>
+                        <input type="text" id="email-subject" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] outline-none" value="[CPC1] Cảnh báo hạn dùng thuốc - {date}">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5">Đường dẫn Dashboard (URL)</label>
+                        <input type="url" id="email-dashboard-url" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] outline-none" value="https://han.kdcpc1.com">
+                    </div>
+                </div>
+
+                <div class="mb-4">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">Danh sách email nhận (mỗi email một dòng)</label>
+                    <textarea id="email-recipients" class="w-full border border-slate-300 rounded-xl p-2.5 text-sm h-24 focus:border-[#3db6b8] outline-none font-mono leading-relaxed" placeholder="kinhdoanh@cpc1.vn&#10;kho@cpc1.vn"></textarea>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-3">
+                    <button type="button" onclick="app.sendTestEmail()" id="btn-test-email" 
+                            class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-sm font-semibold transition flex items-center gap-2 border border-slate-200 shadow-sm">
+                        <span>📤</span> Gửi email test
+                    </button>
+                    <span id="email-status" class="text-xs font-medium text-slate-600"></span>
+                </div>
+            </div>
+
+            <!-- 4. Lịch trình tự động -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <h3 class="text-base font-bold text-slate-800 mb-4 pb-3 border-b border-slate-100 flex items-center gap-2">
+                    <span class="text-slate-500">⏰</span> 4. Lịch trình tự động (Scheduler)
+                </h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                    <!-- Tải dữ liệu -->
+                    <div class="p-4 bg-slate-50/80 rounded-xl border border-slate-200">
+                        <label class="flex items-center gap-2.5 mb-3 cursor-pointer select-none">
+                            <input type="checkbox" id="sch-fetch-enabled" class="w-4 h-4 text-[#3db6b8] rounded border-slate-300 focus:ring-[#3db6b8]">
+                            <span class="font-bold text-sm text-slate-800">📥 Tự động tải dữ liệu NetSuite</span>
+                        </label>
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Tần suất</label>
+                                <select id="sch-fetch-freq" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" onchange="app.toggleScheduleFreq()">
+                                    <option value="hourly">Hàng giờ</option>
+                                    <option value="daily">Hàng ngày</option>
+                                    <option value="weekly">Hàng tuần</option>
+                                </select>
+                            </div>
+                            <div id="wrap-fetch-times">
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Khung giờ tải (HH:MM)</label>
+                                <div class="grid grid-cols-3 gap-2">
+                                    <div>
+                                        <span class="block text-[10px] font-medium text-slate-400 mb-0.5">Khung 1</span>
+                                        <input type="time" id="sch-fetch-time" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" value="06:00">
+                                    </div>
+                                    <div id="wrap-fetch-time-2">
+                                        <span class="block text-[10px] font-medium text-slate-400 mb-0.5">Khung 2</span>
+                                        <input type="time" id="sch-fetch-time-2" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" value="">
+                                    </div>
+                                    <div id="wrap-fetch-time-3">
+                                        <span class="block text-[10px] font-medium text-slate-400 mb-0.5">Khung 3</span>
+                                        <input type="time" id="sch-fetch-time-3" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" value="">
+                                    </div>
+                                </div>
+                            </div>
+                            <div id="wrap-fetch-day" class="hidden">
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Thứ trong tuần</label>
+                                <select id="sch-fetch-day" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white">
+                                    <option value="monday">Thứ 2</option>
+                                    <option value="tuesday">Thứ 3</option>
+                                    <option value="wednesday">Thứ 4</option>
+                                    <option value="thursday">Thứ 5</option>
+                                    <option value="friday">Thứ 6</option>
+                                    <option value="saturday">Thứ 7</option>
+                                    <option value="sunday">Chủ nhật</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Gửi email -->
+                    <div class="p-4 bg-slate-50/80 rounded-xl border border-slate-200">
+                        <label class="flex items-center gap-2.5 mb-3 cursor-pointer select-none">
+                            <input type="checkbox" id="sch-email-enabled" class="w-4 h-4 text-[#3db6b8] rounded border-slate-300 focus:ring-[#3db6b8]">
+                            <span class="font-bold text-sm text-slate-800">📧 Tự động gửi email cảnh báo</span>
+                        </label>
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Tần suất</label>
+                                <select id="sch-email-freq" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" onchange="app.toggleScheduleFreq()">
+                                    <option value="daily">Hàng ngày</option>
+                                    <option value="weekly">Hàng tuần</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Giờ gửi (HH:MM)</label>
+                                <input type="time" id="sch-email-time" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white" value="07:00">
+                            </div>
+                            <div id="wrap-email-day" class="hidden">
+                                <label class="block text-xs font-medium text-slate-600 mb-1">Thứ trong tuần</label>
+                                <select id="sch-email-day" class="w-full border border-slate-300 rounded-lg p-2 text-sm bg-white">
+                                    <option value="monday">Thứ 2</option>
+                                    <option value="tuesday">Thứ 3</option>
+                                    <option value="wednesday">Thứ 4</option>
+                                    <option value="thursday">Thứ 5</option>
+                                    <option value="friday">Thứ 6</option>
+                                    <option value="saturday">Thứ 7</option>
+                                    <option value="sunday">Chủ nhật</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Scheduler Log -->
+                <div class="pt-2">
+                    <h4 class="font-bold text-xs text-slate-700 mb-2.5 flex items-center gap-1.5">
+                        <span>📜</span> Lịch sử thực thi tác vụ gần đây
+                    </h4>
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table id="table-scheduler-log" class="w-full text-xs text-left">
+                            <thead class="bg-slate-50 text-slate-700 font-semibold border-b border-slate-200">
+                                <tr>
+                                    <th class="py-2.5 px-3">Thời gian</th>
+                                    <th class="py-2.5 px-3">Tác vụ</th>
+                                    <th class="py-2.5 px-3">Trạng thái</th>
+                                    <th class="py-2.5 px-3">Chi tiết</th>
+                                </tr>
+                            </thead>
+                            <tbody id="log-body" class="divide-y divide-slate-100">
+                                <tr><td colspan="4" class="py-4 text-center text-slate-400">Chưa có lịch sử.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 5. Đổi mật khẩu quản trị -->
+            <div class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
+                <h3 class="text-base font-bold text-slate-800 mb-3 pb-3 border-b border-slate-100 flex items-center gap-2">
+                    <span class="text-slate-500">🔑</span> 5. Đổi mật khẩu quản trị
+                </h3>
+                <div class="max-w-md">
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">Mật khẩu mới (để trống nếu không đổi)</label>
+                    <input type="password" id="admin-new-pwd" 
+                           class="w-full border border-slate-300 rounded-xl p-2.5 text-sm focus:border-[#3db6b8] focus:ring-1 focus:ring-[#3db6b8] outline-none transition" 
+                           placeholder="Nhập mật khẩu mới...">
+                </div>
+            </div>
+
+            <!-- Nút Lưu & Khôi phục -->
+            <div class="flex flex-wrap gap-4 pt-2">
+                <button type="submit" id="btn-save-settings" 
+                        class="flex-1 bg-[#3db6b8] hover:bg-[#2b9fa1] text-white font-bold py-3.5 px-6 rounded-xl transition shadow-sm hover:shadow active:scale-[0.99] text-base flex items-center justify-center gap-2">
+                    <span>💾</span> Lưu tất cả cài đặt
+                </button>
+                <button type="button" onclick="app.resetSettings()" id="btn-reset-settings" 
+                        class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold py-3.5 px-6 rounded-xl transition text-sm border border-slate-200 flex items-center justify-center gap-1.5">
+                    <span>🔄</span> Khôi phục mặc định
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
