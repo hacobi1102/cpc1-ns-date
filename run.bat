@@ -67,7 +67,11 @@ echo [3/3] Dang khoi dong server...
 echo  Truy cap: http://localhost:8002
 echo  Nhan Ctrl+C de dung server
 echo.
-"%VENV_PY%" -m uvicorn app:app --host 0.0.0.0 --port 8002 --reload
+if /I "%CPC1_DEV_RELOAD%"=="1" (
+    "%VENV_PY%" -m uvicorn app:app --host 0.0.0.0 --port 8002 --reload
+) else (
+    "%VENV_PY%" -m uvicorn app:app --host 0.0.0.0 --port 8002
+)
 if errorlevel 1 goto :failed
 pause
 exit /b 0

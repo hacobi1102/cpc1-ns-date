@@ -755,4 +755,4 @@ async def api_scheduler_log():
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("app:app", host="0.0.0.0", port=8002, reload=True)
+    uvicorn.run("app:app", host="0.0.0.0", port=8002, reload=os.getenv("CPC1_DEV_RELOAD") == "1")

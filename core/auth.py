@@ -98,11 +98,12 @@ def revoke(request):
 
 def set_cookie(response, request, token):
     secure = request.url.scheme == "https" or os.getenv("CPC1_COOKIE_SECURE") == "1"
-    response.set_cookie(COOKIE_NAME,token,max_age=SESSION_TTL,httponly=True,secure=secure,samesite="strict",path="/")
+    response.set_cookie(COOKIE_NAME,token,max_age=SESSION_TTL,httponly=True,secure=secure,samesite="lax",path="/")
 
 def same_origin(request):
-    # A browser cannot forge Origin; strict cookie blocks cross-site requests,
-    # and this check also rejects same-site sibling origins.
+    # Lax cookies permit safe top-level links from Service Manager.
+    # Unsafe methods still require an exact same-origin request. This also
+    # rejects same-site sibling origins.
     origin = request.headers.get("origin") or request.headers.get("referer")
     if not origin:
         return not request.cookies.get(COOKIE_NAME) and request.headers.get("sec-fetch-site","") not in ("cross-site","same-site")

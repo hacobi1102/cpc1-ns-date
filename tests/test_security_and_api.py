@@ -247,3 +247,14 @@ def test_viewer_local_env_fallback(client,setup,monkeypatch):
     monkeypatch.setenv("VIEWER_PASSWORD","test-host-viewer")
     assert client.get("/api/details").status_code==401
     assert client.post("/api/auth/login",json={"password":"test-host-viewer"},headers=ORIGIN).json()["role"]=="viewer"
+
+def test_cookie_allows_top_level_links_without_weakening_csrf(client):
+    response=client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN)
+    assert response.status_code==200
+    cookie=response.headers["set-cookie"].lower()
+    assert "samesite=lax" in cookie and "httponly" in cookie and "max-age=28800" in cookie
+    assert client.get("/",headers={"Sec-Fetch-Site":"cross-site","Sec-Fetch-Mode":"navigate"}).status_code==200
+    # Lax only enables safe navigation, not cross-site state changes.
+    response=client.post("/api/data/refresh",headers={"Origin":"http://192.168.3.64:9000","Sec-Fetch-Site":"cross-site"})
+    assert response.status_code==403
+    assert client.get("/api/auth/status").json()["role"]=="admin"
