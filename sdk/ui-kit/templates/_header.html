@@ -1,0 +1,102 @@
+<header class="ds-header" role="banner">
+  <div class="ds-container ds-header-inner">
+    <a href="/" class="ds-brand">
+      <img src="/static/images/cpc1-logo.png" alt="" width="36" height="36" class="ds-brand-logo">
+      <span>
+        <span class="ds-brand-title">{{ app_title or "Tên Ứng dụng Con" }}</span>
+        <span class="ds-brand-subtitle">{{ app_subtitle or "Hệ sinh thái số KDCPC1" }}</span>
+      </span>
+    </a>
+
+    <nav aria-label="Điều hướng chính" class="ds-nav">
+      <a href="/" class="ds-nav-link" aria-label="Tổng quan" {% if active_page == 'dashboard' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>
+        </svg>
+        <span class="ds-nav-label">Tổng quan</span>
+      </a>
+
+      {% if user and user.role == 'admin' %}
+      <a href="/admin/users" class="ds-nav-link" aria-label="Phân quyền" {% if active_page == 'users' %}aria-current="page"{% endif %}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7l-8-4Z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span class="ds-nav-label">Phân quyền</span>
+      </a>
+      {% endif %}
+
+      {% if sso_portal_url %}
+      <a href="{{ sso_portal_url }}/" class="ds-nav-link" aria-label="Kho App SSO" title="Quay về Trung tâm Ứng dụng KDCPC1 ID">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+        <span class="ds-nav-label">Kho App SSO</span>
+      </a>
+      {% endif %}
+
+      {% if user %}
+      <div class="ds-user-menu">
+        <button type="button" id="user-menu-btn" class="ds-user-btn"
+                aria-expanded="false" aria-controls="user-menu-panel"
+                aria-label="Tài khoản {{ user.full_name or user.username }}">
+          <span class="ds-avatar" aria-hidden="true">
+            {{ (user.full_name or user.username)[:1]|upper }}
+          </span>
+          <span class="ds-user-name">{{ user.full_name or user.username }}</span>
+          <svg class="ds-icon-sm" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+            <polyline points="6 9 12 15 18 9"/>
+          </svg>
+        </button>
+
+        <div id="user-menu-panel" class="ds-user-dropdown hidden">
+          <div class="ds-user-summary">
+            <div class="ds-user-summary-name">{{ user.full_name or user.username }}</div>
+            <div class="ds-user-summary-meta font-mono">@{{ user.username }}{% if user.role %} · {{ user.role }}{% endif %}</div>
+          </div>
+
+          <a href="{{ (sso_portal_url ~ '/account') if sso_portal_url else '/account' }}" class="ds-menu-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>
+            </svg>
+            <span>Hồ sơ &amp; Đổi mật khẩu</span>
+          </a>
+
+          {% if sso_enabled and sso_portal_url %}
+          <a href="{{ sso_portal_url.rstrip('/') }}/account?view=devices" class="ds-menu-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <rect x="2" y="4" width="16" height="12" rx="2"/>
+              <path d="M10 16v4M6 20h8"/>
+              <rect x="15" y="9" width="7" height="12" rx="1.5" fill="var(--surface, white)"/>
+            </svg>
+            <span>Quản lý thiết bị</span>
+          </a>
+          {% endif %}
+          {% if sso_enabled %}
+          <a href="/auth/sso/login?switch=1" class="ds-menu-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="M15 15l6 6"/><path d="M4 4l5 5"/>
+            </svg>
+            <span>Đổi tài khoản KDCPC1 ID</span>
+          </a>
+          {% endif %}
+
+          <div class="ds-menu-divider"></div>
+
+          <form method="post" action="/logout" style="margin:0">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="ds-menu-item ds-menu-danger">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>
+              </svg>
+              <span>Đăng xuất</span>
+            </button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+    </nav>
+  </div>
+</header>

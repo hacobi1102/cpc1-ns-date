@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#3db6b8">
+  <title>{% block title %}{{ app_title or "Ứng dụng Nghiệp vụ — KDCPC1" }}{% endblock %}</title>
+  <link rel="icon" href="/static/images/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/static/images/favicon-32x32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/static/images/favicon-16x16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/static/images/apple-touch-icon.png">
+  <link rel="manifest" href="/static/images/site.webmanifest">
+  {# Tùy chọn: Nếu Web App con có dùng kèm utility Tailwind offline, bỏ ghi chú dòng dưới TRƯỚC kdcpc1-design-system.css #}
+  {# <script src="/static/vendor/tailwind.browser.js"></script> #}
+  <link rel="stylesheet" href="/static/css/kdcpc1-design-system.css?v=3">
+  <script src="/static/js/kdcpc1-ui.js?v=2" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body class="{% block body_class %}{% endblock %}">
+  <a href="#main-content" class="ds-skip-link">Bỏ qua đến nội dung chính</a>
+  {% block body %}{% endblock %}
+</body>
+</html>

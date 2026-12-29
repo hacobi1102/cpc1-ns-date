@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}Đăng nhập — {{ app_title or "Ứng dụng Nghiệp vụ KDCPC1" }}{% endblock %}
+{% block body_class %}ds-auth-bg{% endblock %}
+{% block body %}
+<main id="main-content" class="ds-auth-shell">
+  <div class="ds-auth-card">
+    <div class="ds-auth-header">
+      <img src="/static/images/cpc1-logo.png" alt="CPC1" width="56" height="56" class="ds-auth-logo">
+      <h1 class="ds-auth-title">{{ app_title or "Ứng dụng Nghiệp vụ KDCPC1" }}</h1>
+      <p class="ds-auth-subtitle">
+        Hệ thống thuộc hệ sinh thái định danh dùng chung <strong class="ds-link">KDCPC1 ID</strong>
+      </p>
+    </div>
+
+    <div class="ds-auth-body">
+      {% if error %}
+      <div class="ds-alert ds-alert-danger" role="alert">{{ error }}</div>
+      {% endif %}
+
+      {% if message %}
+      <div class="ds-alert ds-alert-success" role="status">{{ message }}</div>
+      {% endif %}
+
+      {% if sso_enabled %}
+      {% if sso_unavailable|default(false) %}
+      <div class="ds-alert ds-alert-warning" role="status">KDCPC1 ID tạm thời chưa phản hồi. Vui lòng thử lại sau.</div>
+      {% endif %}
+      <a href="/auth/sso/login" class="ds-btn ds-btn-primary ds-btn-block">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3 4 7v6c0 5 3.4 7.8 8 9 4.6-1.2 8-4 8-9V7l-8-4Z"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
+        <span>Đăng nhập bằng KDCPC1 ID (SSO)</span>
+      </a>
+
+      <div style="text-align:center">
+        <p class="ds-muted" style="font-size:0.8125rem;margin:0 0 0.5rem">
+          Chọn thời hạn đăng nhập trên KDCPC1 ID từ 8 giờ đến 30 ngày. Chỉ chọn thời hạn dài trên thiết bị cá nhân.
+        </p>
+        <a href="/auth/sso/login?switch=1" class="ds-link" style="font-size:0.8125rem">
+          Đổi sang tài khoản KDCPC1 ID khác
+        </a>
+      </div>
+
+      {% if allow_local_login %}
+      <details {% if force_local or sso_unavailable|default(false) %}open{% endif %} style="border-top:1px solid var(--border-subtle);padding-top:0.75rem">
+        <summary class="ds-muted" style="cursor:pointer;font-size:0.8125rem;font-weight:600;user-select:none">
+          Đăng nhập mật khẩu dự phòng nội bộ (Admin / Offline)
+        </summary>
+        <form method="post" action="/login" style="margin-top:0.75rem;display:flex;flex-direction:column;gap:0.75rem">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div>
+            <label class="ds-label" for="local-username">Tài khoản hoặc Mã NV</label>
+            <input id="local-username" name="username" required autocomplete="username" class="ds-input" placeholder="Username hoặc mã NV">
+          </div>
+          <div>
+            <label class="ds-label" for="local-password">Mật khẩu</label>
+            <div class="ds-pw-field">
+              <input id="local-password" name="password" type="password" required autocomplete="current-password" class="ds-input" placeholder="Nhập mật khẩu nội bộ">
+              <button type="button" class="ds-icon-btn" data-pw-toggle="local-password" aria-label="Hiện mật khẩu" aria-pressed="false">
+                <svg class="ds-icon-sm" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <button type="submit" class="ds-btn ds-btn-dark ds-btn-block">Đăng nhập nội bộ</button>
+        </form>
+      </details>
+      {% endif %}
+
+      {% else %}
+      <form method="post" action="/login" style="display:flex;flex-direction:column;gap:0.875rem">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div>
+          <label class="ds-label" for="standalone-username">Tài khoản hoặc Mã NV</label>
+          <input id="standalone-username" name="username" required autofocus autocomplete="username" class="ds-input" placeholder="Username hoặc mã NV">
+        </div>
+        <div>
+          <label class="ds-label" for="standalone-password">Mật khẩu</label>
+          <div class="ds-pw-field">
+            <input id="standalone-password" name="password" type="password" required autocomplete="current-password" class="ds-input" placeholder="Nhập mật khẩu">
+            <button type="button" class="ds-icon-btn" data-pw-toggle="standalone-password" aria-label="Hiện mật khẩu" aria-pressed="false">
+              <svg class="ds-icon-sm" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="ds-btn ds-btn-primary ds-btn-block">Đăng nhập</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</main>
+{% endblock %}
