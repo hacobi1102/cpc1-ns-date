@@ -39,3 +39,4 @@ Chạy run.bat --install-only để kiểm tra/cài thư viện mà không khở
 Chạy .venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests. Các kiểm thử sử dụng dữ liệu giả, không gửi email hoặc truy cập NetSuite thật.
 
 Xem [ghi chú hardening](docs/HARDENING_2026-12-29.md).
+- Phiên đăng nhập 30 ngày: dữ liệu phiên lưu riêng trong data/.auth_sessions.sqlite3 và data/.auth_session_key (không đưa lên Git hoặc Docker). Giữ hai file trên máy chủ để phiên sống qua restart; hủy phiên khi đăng xuất hoặc đổi mật khẩu. Với máy dùng chung, chủ động đăng xuất sau khi dùng.

@@ -36,10 +36,10 @@
                 </h2>
                 <p class="text-xs text-slate-500 mt-1">Cấu hình kết nối NetSuite, thông số cảnh báo, email tự động và lập lịch tác vụ.</p>
             </div>
-            <button onclick="app.lockSettings()" 
+            <form action="/auth/logout" method="post" class="m-0"><button type="submit"
                     class="self-start sm:self-auto bg-slate-100 hover:bg-slate-200 text-slate-700 px-3.5 py-2 rounded-lg text-sm font-semibold transition flex items-center gap-1.5 border border-slate-200 shadow-sm">
                 <span>🔒</span> Đăng xuất
-            </button>
+            </button></form>
         </div>
 
         <form id="settings-form" onsubmit="event.preventDefault(); app.saveSettings();" class="space-y-6">

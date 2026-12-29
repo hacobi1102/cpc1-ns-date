@@ -6,6 +6,7 @@ Phục vụ API dữ liệu tồn kho, cài đặt, scraper, email và file tĩn
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import os
 import tempfile
@@ -18,7 +19,7 @@ from zoneinfo import ZoneInfo
 
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Header, Query, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -136,14 +137,14 @@ async def protect_dashboard(request: Request, call_next):
     if request.method not in ("GET","HEAD","OPTIONS") and not auth.same_origin(request):
         return JSONResponse({"detail":"Yêu cầu không cùng nguồn."},status_code=403)
     if path == "/" and not role:
-        return RedirectResponse("/login", status_code=303)
-    if path.startswith("/api/") and path not in ("/api/auth/login","/api/auth/unlock"):
+        return RedirectResponse("/login", status_code=303,headers={"Cache-Control":"no-store"})
+    if path.startswith("/api/") and path not in ("/api/auth/login","/api/auth/unlock","/api/auth/lock"):
         if not role:
             return JSONResponse({"detail":"Vui lòng đăng nhập."}, status_code=401)
         if path in _ADMIN_PATHS and role != "admin":
             return JSONResponse({"detail":"Chỉ quản trị viên được thực hiện."},status_code=403)
     response = await call_next(request)
-    if path == "/" or path == "/login" or path.startswith("/api/"):
+    if path in ("/","/login","/auth/logout") or path.startswith("/api/"):
         response.headers["Cache-Control"]="no-store"
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["X-Frame-Options"]="DENY"
@@ -159,13 +160,29 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 TEMPLATES_DIR = BASE_DIR / "templates"
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
+_ASSET_TYPES = {"app.js":"application/javascript","login.js":"application/javascript","login.css":"text/css"}
+
+def _asset_urls():
+    return {name.replace(".","_"):f"/assets/{hashlib.sha256((STATIC_DIR/name).read_bytes()).hexdigest()[:20]}/{name}" for name in _ASSET_TYPES}
+
+@app.get("/assets/{version}/{filename}")
+async def versioned_asset(version: str, filename: str):
+    # A distinct path, not just a query string, defeats CDN rules ignoring queries.
+    if filename not in _ASSET_TYPES:
+        raise HTTPException(404,"File not found")
+    content = (STATIC_DIR/filename).read_bytes()
+    if version != hashlib.sha256(content).hexdigest()[:20]:
+        raise HTTPException(404,"Asset version not found")
+    return Response(content,media_type=_ASSET_TYPES[filename],headers={"Cache-Control":"public,max-age=31536000,immutable"})
+
+
 
 # ─── Root: Serve index.html via Jinja2 ────────────────────────────────────────
 @app.get("/")
 async def root(request: Request):
     index_template = TEMPLATES_DIR / "index.html"
     if index_template.exists():
-        return templates.TemplateResponse(request=request, name="index.html")
+        return templates.TemplateResponse(request=request, name="index.html", context={"assets":_asset_urls()})
     return JSONResponse({"error": "Frontend chưa được build. Không tìm thấy templates/index.html."}, status_code=404)
 
 
@@ -173,13 +190,13 @@ async def root(request: Request):
 async def login_page(request: Request):
     if request.state.role:
         return RedirectResponse("/",status_code=303)
-    return templates.TemplateResponse(request=request,name="login.html")
+    return templates.TemplateResponse(request=request,name="login.html",context={"assets":_asset_urls()})
 
 
 # ─── Serve static assets từ root path (relative refs trong index.html) ────────
 @app.get("/app.js")
 async def serve_app_js():
-    return FileResponse(str(STATIC_DIR / "app.js"), media_type="application/javascript")
+    return FileResponse(str(STATIC_DIR / "app.js"), media_type="application/javascript",headers={"Cache-Control":"no-store"})
 
 
 # ─── Favicon & Root SEO Icons ────────────────────────────────────────────────
@@ -584,7 +601,10 @@ class UnlockRequest(BaseModel):
 
 
 def _login_response(req: UnlockRequest, request: Request, admin_only=False):
-    role, token, limited = auth.authenticate(request,req.password,admin_only=admin_only)
+    try:
+        role, token, limited = auth.authenticate(request,req.password,admin_only=admin_only)
+    except (auth.SessionStoreError,OSError):
+        return JSONResponse({"success":False,"message":"Không thể lưu phiên đăng nhập. Vui lòng liên hệ quản trị viên."},status_code=503)
     if limited:
         return JSONResponse({"success":False,"message":"Thử quá nhiều lần. Vui lòng chờ 5 phút."},status_code=429,headers={"Retry-After":"300"})
     if not token:
@@ -611,9 +631,24 @@ async def api_auth_status(request: Request):
 
 @app.post("/api/auth/lock")
 async def api_auth_lock(request: Request):
-    auth.revoke(request)
+    try:
+        auth.revoke(request)
+    except auth.SessionStoreError:
+        return JSONResponse({"success":False,"message":"Không thể hủy phiên. Vui lòng thử lại."},status_code=503)
     response = JSONResponse({"success":True})
-    response.delete_cookie(auth.COOKIE_NAME,path="/")
+    auth.clear_cookie(response,request)
+    return response
+
+
+@app.post("/auth/logout")
+async def logout_page(request: Request):
+    # Standard HTML form, works even when a CDN serves stale JavaScript.
+    try:
+        auth.revoke(request)
+    except auth.SessionStoreError:
+        return JSONResponse({"detail":"Không thể hủy phiên. Vui lòng thử lại."},status_code=503)
+    response = RedirectResponse("/login",status_code=303,headers={"Cache-Control":"no-store"})
+    auth.clear_cookie(response,request)
     return response
 
 
@@ -628,10 +663,17 @@ async def api_get_settings():
 async def api_save_settings(request: Request):
     """Lưu cấu hình mới, bảo toàn secrets khi bị mask (yêu cầu xác thực)."""
     body = await request.json()
+    previous_admin = load_settings().get("admin_password","")
     try:
         await asyncio.to_thread(save_settings, body)
     except ConfigError as e:
         raise HTTPException(400,str(e)) from e
+
+    if load_settings().get("admin_password","") != previous_admin:
+        try:
+            auth.revoke_role("admin")
+        except auth.SessionStoreError:
+            logger.warning("Không thể dọn phiên cũ; kiểm tra mật khẩu vẫn được áp dụng.")
 
     # Cập nhật scheduler với cấu hình mới
     get_scheduler_service().update_schedules(load_settings())

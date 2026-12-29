@@ -15,3 +15,7 @@ data/.ns_session.*
 .ns_session.*
 client_secret.json
 .venv/
+
+# Local persistent dashboard sessions (sensitive, never commit)
+data/.auth_sessions.sqlite3*
+data/.auth_session_key

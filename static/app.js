@@ -615,8 +615,17 @@ const app = (function () {
     }
 
     async function lockSettings() {
-        try { await appFetch('/api/auth/lock', {method:'POST'}); }
-        finally { localStorage.removeItem('admin_token'); location.replace('/login'); }
+        try {
+            const res = await appFetch('/api/auth/lock', {method:'POST', credentials:'same-origin', cache:'no-store'});
+            if (res.ok || res.status === 401) {
+                try { localStorage.removeItem('admin_token'); } catch (_) {}
+                location.replace('/login');
+                return;
+            }
+            showToast('Không thể đăng xuất. Vui lòng thử lại.', 'error');
+        } catch (_) {
+            showToast('Không thể kết nối máy chủ để đăng xuất.', 'error');
+        }
     }
 
     function toggleEmailMode() {

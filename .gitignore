@@ -47,3 +47,7 @@ client_secret.json
 # OS
 .DS_Store
 Thumbs.db
+
+# Local persistent dashboard sessions (sensitive, never commit)
+data/.auth_sessions.sqlite3*
+data/.auth_session_key

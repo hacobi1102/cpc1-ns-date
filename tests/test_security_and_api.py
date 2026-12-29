@@ -41,7 +41,7 @@ def setup(tmp_path,monkeypatch):
         web._df_cache.update(df=None,settings=None,key=None,path="",mtime=0.0)
         web._overview_cache["data"]=None
     with auth._lock:
-        auth._sessions.clear(); auth._attempts.clear(); auth._global_failures.clear()
+        auth._attempts.clear(); auth._global_failures.clear()
     with ds._cache_lock: ds._data_cache.clear()
     return tmp_path
 
@@ -98,8 +98,8 @@ def test_csrf_logout_and_revocation(admin):
 
 def test_expiry_and_rate_limit(client,monkeypatch):
     assert client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN).status_code==200
-    for token,(role,expiry,fingerprint) in list(auth._sessions.items()):
-        auth._sessions[token]=(role,0,fingerprint)
+    with auth._db() as db:
+        db.execute("UPDATE sessions SET expires_at=0")
     assert client.get("/api/details").status_code==401
     client.cookies.clear()
     for _ in range(auth.MAX_FAILURES):
@@ -252,9 +252,60 @@ def test_cookie_allows_top_level_links_without_weakening_csrf(client):
     response=client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN)
     assert response.status_code==200
     cookie=response.headers["set-cookie"].lower()
-    assert "samesite=lax" in cookie and "httponly" in cookie and "max-age=28800" in cookie
+    assert "samesite=lax" in cookie and "httponly" in cookie and "max-age=2592000" in cookie
     assert client.get("/",headers={"Sec-Fetch-Site":"cross-site","Sec-Fetch-Mode":"navigate"}).status_code==200
     # Lax only enables safe navigation, not cross-site state changes.
     response=client.post("/api/data/refresh",headers={"Origin":"http://192.168.3.64:9000","Sec-Fetch-Site":"cross-site"})
     assert response.status_code==403
     assert client.get("/api/auth/status").json()["role"]=="admin"
+
+def test_persistent_30_day_session_and_logout(client,setup,monkeypatch):
+    import importlib, hashlib, time, sqlite3
+    response=client.post("/api/auth/login",json={"password":"test-admin-password"},headers=ORIGIN)
+    assert response.status_code==200
+    token=response.json()["token"]
+    assert "max-age=2592000" in response.headers["set-cookie"].lower()
+    with auth._db() as db:
+        row=db.execute("SELECT token_hash,expires_at,credential_tag FROM sessions").fetchone()
+        assert row[0]==hashlib.sha256(token.encode()).hexdigest() and row[0]!=token
+        assert 2591990 < row[1]-time.time() <= 2592000
+        assert len(row[2])==32
+    # Module reload discards process memory, while session remains in private SQLite.
+    importlib.reload(auth)
+    assert client.get("/api/auth/status").json()["role"]=="admin"
+    assert client.post("/auth/logout",headers={"Origin":"https://other.invalid"},follow_redirects=False).status_code==403
+    assert client.get("/api/auth/status").json()["role"]=="admin"
+    r=client.post("/auth/logout",headers=ORIGIN,follow_redirects=False)
+    assert r.status_code==303 and r.headers["location"]=="/login" and "max-age=0" in r.headers["set-cookie"].lower()
+    importlib.reload(auth)
+    # Even replay of the old token fails after restart.
+    assert client.get("/api/auth/status",headers={"Authorization":"Bearer "+token}).status_code==401
+    assert not client.get("/",follow_redirects=False).status_code==200
+
+def test_content_hash_assets_and_native_logout_form(admin):
+    import re,hashlib
+    html=admin.get("/").text
+    assert 'action="/auth/logout" method="post"' in html
+    url=re.search(r'src="(/assets/[0-9a-f]{20}/app\.js)"',html).group(1)
+    res=admin.get(url)
+    assert res.status_code==200
+    assert hashlib.sha256(res.content).hexdigest()[:20] in url
+    assert "immutable" in res.headers["cache-control"]
+    assert admin.get("/app.js").headers["cache-control"]=="no-store"
+    assert admin.get("/assets/invalid/app.js").status_code==404
+    assert admin.post("/auth/logout",headers=ORIGIN,follow_redirects=False).status_code==303
+    login=admin.get("/login").text
+    for url in re.findall(r'(?:src|href)="(/assets/[0-9a-f]{20}/login\.(?:js|css))"',login):
+        assert admin.get(url).status_code==200
+    assert "/assets/" in login
+
+def test_viewer_session_rotation_and_expired_logout(client,monkeypatch):
+    monkeypatch.setenv("VIEWER_PASSWORD","viewer-password-before")
+    r=client.post("/api/auth/login",json={"password":"viewer-password-before"},headers=ORIGIN)
+    old=r.json()["token"]
+    assert r.json()["role"]=="viewer"
+    monkeypatch.setenv("VIEWER_PASSWORD","viewer-password-after")
+    assert client.get("/api/auth/status").status_code==401
+    # Logout remains idempotent even with an invalid/expired session.
+    assert client.post("/auth/logout",headers=ORIGIN,follow_redirects=False).status_code==303
+    assert client.get("/api/auth/status",headers={"Authorization":"Bearer "+old}).status_code==401
