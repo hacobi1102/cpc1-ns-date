@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import io
+import logging
 import os
 import tempfile
 import threading
@@ -40,11 +41,21 @@ from core.logger import setup_logger
 from services.data_service import DataService, get_current_vietnam_date, apply_expiration_status, MAX_FILE_BYTES
 from services.inventory_store import publish_inventory
 from core.exceptions import ConfigError, DataProcessingError, DataFileNotFoundError
-from core import auth
+from core import auth, sso
 from services.scheduler_service import get_scheduler_service, get_scheduler_execution_log
 
 logger = setup_logger("App")
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+class RedactSSOCallback(logging.Filter):
+    def filter(self, record):
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str) and args[2].startswith("/auth/sso/callback?"):
+            record.args = (*args[:2], "/auth/sso/callback", *args[3:])
+        return True
+
+logging.getLogger("uvicorn.access").addFilter(RedactSSOCallback())
+
 
 # ─── Concurrency lock cho Scraper (chống mở nhiều Chrome gây OOM RAM) ────────
 _scraper_lock = asyncio.Lock()
@@ -132,10 +143,28 @@ _ADMIN_PATHS = {"/api/data/upload", "/api/data/refresh", "/api/settings", "/api/
 @app.middleware("http")
 async def protect_dashboard(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
-    role = auth.role_from(request)
+    local_role = auth.role_from(request)
+    request.state.local_role = local_role
+    role = local_role
+    sso_error = False
+    # Local login/unlock/logout must remain usable even if a stale SSO cookie
+    # is present and the identity portal cannot be reached.
+    auth_paths = {"/api/auth/login", "/api/auth/unlock", "/api/auth/lock", "/auth/logout"}
+    protected = path in ("/", "/login") or path.startswith("/api/")
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin_ok = sso.csrf_ok(request) if sso.enabled() and sso.origin_for(request) else auth.same_origin(request)
+        if not origin_ok:
+            return JSONResponse({"detail":"Yêu cầu không cùng nguồn."},status_code=403)
+    if not role and protected and path not in auth_paths:
+        try:
+            role = await asyncio.to_thread(sso.role_from, request)
+        except sso.SSOVerificationUnavailable:
+            sso_error = True
+            if path != "/login":
+                return JSONResponse({"detail":"KDCPC1 ID tạm thời chưa phản hồi. Vui lòng thử lại hoặc đăng nhập nội bộ."},
+                                    status_code=503, headers={"Cache-Control":"no-store","Retry-After":"3"})
     request.state.role = role
-    if request.method not in ("GET","HEAD","OPTIONS") and not auth.same_origin(request):
-        return JSONResponse({"detail":"Yêu cầu không cùng nguồn."},status_code=403)
+    request.state.sso_unavailable = sso_error
     if path == "/" and not role:
         return RedirectResponse("/login", status_code=303,headers={"Cache-Control":"no-store"})
     if path.startswith("/api/") and path not in ("/api/auth/login","/api/auth/unlock","/api/auth/lock"):
@@ -144,11 +173,11 @@ async def protect_dashboard(request: Request, call_next):
         if path in _ADMIN_PATHS and role != "admin":
             return JSONResponse({"detail":"Chỉ quản trị viên được thực hiện."},status_code=403)
     response = await call_next(request)
-    if path in ("/","/login","/auth/logout") or path.startswith("/api/"):
+    if path in ("/","/login","/auth/logout") or path.startswith(("/api/","/auth/sso/")):
         response.headers["Cache-Control"]="no-store"
     response.headers["X-Content-Type-Options"]="nosniff"
     response.headers["X-Frame-Options"]="DENY"
-    response.headers["Referrer-Policy"]="same-origin"
+    response.headers["Referrer-Policy"]="no-referrer" if path.startswith("/auth/sso/") else "same-origin"
     return response
 
 
@@ -190,7 +219,25 @@ async def root(request: Request):
 async def login_page(request: Request):
     if request.state.role:
         return RedirectResponse("/",status_code=303)
-    return templates.TemplateResponse(request=request,name="login.html",context={"assets":_asset_urls()})
+    errors = {
+        "sso_config": "KDCPC1 ID chưa được cấu hình đầy đủ trên địa chỉ này.",
+        "sso_invalid": "Phiên SSO không hợp lệ, hết hạn hoặc chưa được cấp quyền ứng dụng.",
+        "sso_unavailable": "KDCPC1 ID tạm thời chưa phản hồi. Vui lòng thử lại hoặc dùng mật khẩu nội bộ.",
+    }
+    error = errors.get(request.query_params.get("error", ""))
+    return templates.TemplateResponse(request=request, name="login.html",
+        context={"assets":_asset_urls(), "sso_enabled":bool(sso.client() and sso.origin_for(request)),
+                 "force_local":request.query_params.get("local") == "1",
+                 "sso_unavailable":getattr(request.state,"sso_unavailable",False),
+                 "sso_error":error})
+
+@app.get("/auth/sso/login")
+def sso_login(request: Request, switch: int = 0):
+    return sso.login_start(request, switch == 1)
+
+@app.get("/auth/sso/callback")
+def sso_callback(request: Request):
+    return sso.callback(request)
 
 
 # ─── Serve static assets từ root path (relative refs trong index.html) ────────
@@ -635,7 +682,7 @@ async def api_auth_lock(request: Request):
         auth.revoke(request)
     except auth.SessionStoreError:
         return JSONResponse({"success":False,"message":"Không thể hủy phiên. Vui lòng thử lại."},status_code=503)
-    response = JSONResponse({"success":True})
+    response = sso.logout_response(request, as_json=True)
     auth.clear_cookie(response,request)
     return response
 
@@ -647,7 +694,7 @@ async def logout_page(request: Request):
         auth.revoke(request)
     except auth.SessionStoreError:
         return JSONResponse({"detail":"Không thể hủy phiên. Vui lòng thử lại."},status_code=503)
-    response = RedirectResponse("/login",status_code=303,headers={"Cache-Control":"no-store"})
+    response = sso.logout_response(request)
     auth.clear_cookie(response,request)
     return response
 

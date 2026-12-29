@@ -40,3 +40,10 @@ Chạy .venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests. Các 
 
 Xem [ghi chú hardening](docs/HARDENING_2026-12-29.md).
 - Phiên đăng nhập 30 ngày: dữ liệu phiên lưu riêng trong data/.auth_sessions.sqlite3 và data/.auth_session_key (không đưa lên Git hoặc Docker). Giữ hai file trên máy chủ để phiên sống qua restart; hủy phiên khi đăng xuất hoặc đổi mật khẩu. Với máy dùng chung, chủ động đăng xuất sau khi dùng.
+
+### KDCPC1 ID (SDK 1.2.0)
+- SSO mặc định tắt. Đăng ký đúng mã app và URL tại KDCPC1 ID, đặt cấu hình theo .env.example. Không commit khóa thật.
+- Không có bảng user riêng: token được kiểm tra trực tuyến (cache tối đa 15 giây), đúng app và chưa bị thu hồi; mọi người được phép là Viewer. Chỉ UID được chỉ định trong SSO_ADMIN_UIDS mới được cấp Admin qua SSO.
+- Mật khẩu hiện tại và phiên SQLite 30 ngày được giữ nguyên. Nếu cổng mất kết nối, SSO không cấp quyền; đăng nhập nội bộ vẫn có thể dùng.
+- HTTPS là phương án ưu tiên. LAN qua HTTP cần khai báo origin cụ thể và portal nội bộ, chỉ dùng trên mạng tin cậy. Reverse proxy cần loại bỏ query của /auth/sso/callback khỏi access log, không cache route xác thực.
+- Sau khi cập nhật cấu hình, khởi động lại tiến trình NS Date (không khởi động lại SSO hay các webapp khác).

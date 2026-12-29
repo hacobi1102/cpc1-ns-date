@@ -190,6 +190,9 @@ def revoke_role(role):
 
 
 def _secure(request):
+    from core import sso
+    if sso.enabled() and sso.origin_for(request):
+        return sso.secure(request)
     return request.url.scheme == "https" or os.getenv("CPC1_COOKIE_SECURE") == "1"
 
 
